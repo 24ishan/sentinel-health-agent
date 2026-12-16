@@ -26,9 +26,10 @@ import random
 import signal
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
+from uuid import UUID, uuid4
 
 from dotenv import load_dotenv
 from kafka import KafkaProducer
@@ -92,6 +93,7 @@ class VitalsReading:
     heart_rate: int
     spo2: int
     status: str
+    event_id: UUID = field(default_factory=uuid4)
 
     def to_dict(self) -> dict:
         return {
@@ -100,6 +102,7 @@ class VitalsReading:
             "heart_rate": self.heart_rate,
             "spo2":       self.spo2,
             "status":     self.status,
+            "event_id": str(self.event_id),
         }
 
 

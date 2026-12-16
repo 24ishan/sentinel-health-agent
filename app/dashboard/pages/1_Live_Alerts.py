@@ -7,6 +7,8 @@ import requests
 import pandas as pd
 import streamlit as st
 
+from app.alert_presentation import display_alert
+
 st.set_page_config(page_title="Live Alerts", page_icon="🚨", layout="wide")
 
 BACKEND = "http://127.0.0.1:8000"
@@ -20,6 +22,7 @@ COLUMN_LABELS = {
     "patient_id": "Patient",
     "heart_rate": "Heart Rate (BPM)",
     "status":     "Status",
+    "enrichment_status": "AI Enrichment",
     "ai_advice":  "AI Advice",
 }
 
@@ -76,7 +79,8 @@ while True:
 
     with placeholder.container():
         if alerts:
-            latest = alerts[0]
+            displayed = [display_alert(alert) for alert in alerts]
+            latest = displayed[0]
             status_icon = "🔴" if latest["status"] == "CRITICAL" else "🟡" if latest["status"] == "WARNING" else "🟢"
             patient_name = id_to_name.get(latest["patient_id"], latest["patient_id"] or "—")
 
@@ -92,7 +96,7 @@ while True:
 
             # Build display dataframe
             st.subheader("Alert Feed")
-            df = pd.DataFrame(alerts)
+            df = pd.DataFrame(displayed)
             df["timestamp"] = pd.to_datetime(df["timestamp"]).dt.strftime("%Y-%m-%d %H:%M:%S")
 
             # Replace patient_id with patient name

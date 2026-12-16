@@ -8,6 +8,8 @@ Shows a full history of clinical alerts for a selected patient with:
 import requests
 import pandas as pd
 import streamlit as st
+
+from app.alert_presentation import display_alert
 st.set_page_config(page_title="Alert History", page_icon="📊", layout="wide")
 BACKEND = "http://127.0.0.1:8000"
 st.title("📊 Patient Alert History")
@@ -51,7 +53,7 @@ if st.button("🔍 Load History", type="primary"):
 history = st.session_state.get("history_data", [])
 current_patient = st.session_state.get("history_patient", "")
 if history and current_patient == selected_id:
-    df = pd.DataFrame(history)
+    df = pd.DataFrame(display_alert(alert) for alert in history)
     df["timestamp"] = pd.to_datetime(df["timestamp"])
     df = df.sort_values("timestamp")
     # Metrics
@@ -78,6 +80,7 @@ if history and current_patient == selected_id:
             f"| HR: {row['heart_rate']} BPM | {row['status']}"
         )
         with st.expander(label):
+            st.caption(f"AI enrichment: {row['enrichment_status']}")
             st.markdown(f"**🤖 AI Advice:**\n\n{row['ai_advice']}")
 else:
     st.info("Select a patient and click **Load History**.")

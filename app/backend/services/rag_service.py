@@ -297,5 +297,5 @@ class MedicalRAG:
     async def close(self) -> None:
         """Cleanup resources on shutdown."""
         if self.engine:
-            await self.engine.dispose()
+            await self.engine.close()
             logger.info("✅ RAG service engine disposed")
