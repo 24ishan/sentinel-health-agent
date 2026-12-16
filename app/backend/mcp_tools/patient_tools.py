@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import setup_logging
+from app.alert_presentation import advice_text, enrichment_label
 
 logger = setup_logging()
 
@@ -137,10 +138,12 @@ class PatientToolkit:
                 return f"No alerts found for patient '{patient_id}'."
             lines = [f"Recent {len(alerts)} alert(s) for {patient_id}:"]
             for alert in alerts:
+                state = enrichment_label(alert.enrichment_status)
+                advice = advice_text(alert.ai_advice, state, advice_prefix="AI Advice: ")
                 lines.append(
                     f"  [{alert.timestamp.strftime('%Y-%m-%d %H:%M')}] "
                     f"Status: {alert.status} | HR: {alert.heart_rate} BPM | "
-                    f"AI Advice: {alert.ai_advice}"
+                    f"Enrichment: {state} | {advice}"
                 )
             return "\n".join(lines)
         except Exception as exc:

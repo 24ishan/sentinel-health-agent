@@ -9,7 +9,8 @@ Grouped by domain:
   - Chatbot schemas    → ChatRequest, ChatResponse
 """
 from datetime import date, datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -22,8 +23,14 @@ class ClinicalAlertResponse(BaseModel):
     patient_id: Optional[str] = None
     heart_rate: int
     status: str
-    ai_advice: str
+    ai_advice: str | None = None
     timestamp: datetime
+    enrichment_status: Literal[
+        "LEGACY", "PENDING", "PROCESSING", "RETRY_PENDING", "COMPLETED", "FAILED"
+    ]
+    event_id: UUID | None = None
+    event_timestamp: datetime | None = None
+    enriched_at: datetime | None = None
     model_config = ConfigDict(from_attributes=True)
 
 class UploadResponse(BaseModel):
