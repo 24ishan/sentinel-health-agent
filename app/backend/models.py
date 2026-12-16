@@ -9,7 +9,10 @@ Tables:
 
 from datetime import datetime, timezone
 
-from sqlalchemy import CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    UUID, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer,
+    String, Text, UniqueConstraint, text,
+)
 from sqlalchemy.orm import DeclarativeBase, relationship
 
 from app.utils.config import (
@@ -74,6 +77,45 @@ class ClinicalAlert(Base):
     __tablename__ = POSTGRES_CLINICAL_ALERTS_TABLE
     __table_args__ = (
         CheckConstraint("status IN ('NORMAL', 'WARNING', 'CRITICAL')"),
+        UniqueConstraint("event_id", name="uq_clinical_alerts_event_id"),
+        CheckConstraint(
+            "enrichment_status IN ('LEGACY', 'PENDING', 'PROCESSING', "
+            "'RETRY_PENDING', 'COMPLETED', 'FAILED')",
+            name="ck_clinical_alerts_enrichment_status",
+        ),
+        CheckConstraint(
+            "enrichment_status = 'LEGACY' OR (event_id IS NOT NULL AND event_timestamp IS NOT NULL)",
+            name="ck_clinical_alerts_event_identity",
+        ),
+        CheckConstraint(
+            "enrichment_attempts >= 0", name="ck_clinical_alerts_enrichment_attempts"
+        ),
+        CheckConstraint(
+            "(enrichment_status = 'PROCESSING' AND lease_token IS NOT NULL AND lease_expires_at IS NOT NULL) "
+            "OR (enrichment_status <> 'PROCESSING' AND lease_token IS NULL AND lease_expires_at IS NULL)",
+            name="ck_clinical_alerts_lease",
+        ),
+        CheckConstraint(
+            "(enrichment_status = 'RETRY_PENDING') = (next_retry_at IS NOT NULL)",
+            name="ck_clinical_alerts_retry_schedule",
+        ),
+        CheckConstraint(
+            "enrichment_status <> 'COMPLETED' "
+            "OR (ai_advice IS NOT NULL AND ai_advice ~ '[^[:space:]]' AND enriched_at IS NOT NULL)",
+            name="ck_clinical_alerts_completed",
+        ),
+        Index(
+            "ix_clinical_alerts_pending", "id",
+            postgresql_where=text("enrichment_status = 'PENDING'"),
+        ),
+        Index(
+            "ix_clinical_alerts_retry_due", "next_retry_at", "id",
+            postgresql_where=text("enrichment_status = 'RETRY_PENDING'"),
+        ),
+        Index(
+            "ix_clinical_alerts_expired_lease", "lease_expires_at", "id",
+            postgresql_where=text("enrichment_status = 'PROCESSING'"),
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -82,6 +124,17 @@ class ClinicalAlert(Base):
     status = Column(String)
     ai_advice = Column(Text)
     timestamp = Column(DateTime(timezone=True), default=_utcnow)
+
+    event_id = Column(UUID(as_uuid=True), nullable=True)
+    event_timestamp = Column(DateTime(timezone=True), nullable=True)
+    # Old writers omit workflow fields. Only explicit workflow states enter the queue.
+    enrichment_status = Column(String(20), nullable=False, server_default="LEGACY")
+    enrichment_attempts = Column(Integer, nullable=False, server_default=text("0"))
+    next_retry_at = Column(DateTime(timezone=True), nullable=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    lease_token = Column(UUID(as_uuid=True), nullable=True)
+    last_error_code = Column(String(64), nullable=True)
+    enriched_at = Column(DateTime(timezone=True), nullable=True)
 
     patient = relationship("Patient", back_populates="alerts")
 
