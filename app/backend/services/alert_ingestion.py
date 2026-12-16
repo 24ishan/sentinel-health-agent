@@ -1,9 +1,13 @@
-"""Validate decoded simulator readings without consulting external services."""
+"""Validate simulator readings offline and persist abnormal events atomically."""
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Literal
+from enum import Enum
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 # Synthetic simulator rules only, not clinical thresholds. 100 is undefined.
 _HEART_RATE_RANGES = {
@@ -72,3 +76,106 @@ def validate_event(data: object) -> AlertEvent | None:
     if status == "NORMAL":
         return None
     return AlertEvent(event_id, patient_id, heart_rate, event_timestamp, status)
+
+
+class IngestionOutcome(Enum):
+    INSERTED = "INSERTED"
+    DUPLICATE = "DUPLICATE"
+    CONFLICT = "CONFLICT"
+    INVALID_EVENT = "INVALID_EVENT"
+    IGNORED_NORMAL = "IGNORED_NORMAL"
+    DB_FAILURE = "DB_FAILURE"
+
+
+async def ingest_event(
+    data: object, session_factory: "async_sessionmaker[AsyncSession]"
+) -> IngestionOutcome:
+    """Use AsyncSessionLocal for one transaction per validated alert.
+
+    DB_FAILURE includes ambiguous commits. Replay the original event with the
+    same UUID. Cancellation propagates without reporting a successful write.
+    """
+    try:
+        event = validate_event(data)
+    except InvalidEventError:
+        return IngestionOutcome.INVALID_EVENT
+    if event is None:
+        return IngestionOutcome.IGNORED_NORMAL
+
+    from sqlalchemy.exc import SQLAlchemyError
+
+    try:
+        async with session_factory.begin() as session:
+            outcome = await _persist_alert(session, event)
+    except (SQLAlchemyError, OSError):
+        return IngestionOutcome.DB_FAILURE
+    return outcome
+
+
+async def _persist_alert(
+    session: "AsyncSession", event: AlertEvent
+) -> IngestionOutcome:
+    """Compute a provisional outcome inside the caller's transaction."""
+    from sqlalchemy import select
+    from sqlalchemy.dialects.postgresql import insert
+
+    from app.backend.models import ClinicalAlert, Patient
+
+    # The migrated table lacks the fresh schema's FK. Protect the patient
+    # against deletion or key changes until this transaction completes.
+    patient = await session.scalar(
+        select(Patient.id)
+        .where(Patient.id == event.patient_id)
+        .with_for_update(read=True, key_share=True)
+    )
+    alerts = ClinicalAlert.__table__
+    if patient is not None:
+        statement = (
+            insert(alerts)
+            .values(
+                event_id=event.event_id,
+                patient_id=event.patient_id,
+                heart_rate=event.heart_rate,
+                status=event.status,
+                event_timestamp=event.event_timestamp,
+                enrichment_status="PENDING",
+                enrichment_attempts=0,
+                ai_advice=None,
+                lease_token=None,
+                lease_expires_at=None,
+                next_retry_at=None,
+                last_error_code=None,
+                enriched_at=None,
+            )
+            .on_conflict_do_nothing(index_elements=[alerts.c.event_id])
+            .returning(alerts.c.id)
+        )
+        if await session.scalar(statement) is not None:
+            return IngestionOutcome.INSERTED
+
+    # A separate READ COMMITTED statement can see a concurrent winner.
+    # A replay may also outlive its patient on the migrated schema.
+    result = await session.execute(
+        select(
+            alerts.c.patient_id,
+            alerts.c.heart_rate,
+            alerts.c.status,
+            alerts.c.event_timestamp,
+        ).where(alerts.c.event_id == event.event_id)
+    )
+    existing = result.one_or_none()
+    if existing is None:
+        if patient is None:
+            return IngestionOutcome.INVALID_EVENT
+        # The insert lost a conflict but we cannot verify the winning row.
+        return IngestionOutcome.DB_FAILURE
+
+    # PostgreSQL timestamptz and the validated UTC timestamp compare by instant.
+    if tuple(existing) == (
+        event.patient_id,
+        event.heart_rate,
+        event.status,
+        event.event_timestamp,
+    ):
+        return IngestionOutcome.DUPLICATE
+    return IngestionOutcome.CONFLICT
