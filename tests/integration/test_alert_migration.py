@@ -1,6 +1,7 @@
 """Opt in with SENTINEL_TEST_PG17=1. Uses only a disposable local Docker instance."""
 
 import asyncio
+import json
 import os
 import secrets
 import subprocess
@@ -95,6 +96,8 @@ def server():
     label = "sentinel.alert-test=" + token
     user = "test_" + token
     password = secrets.token_hex(24)
+    query = ("ps", "-aq", "--no-trunc", "--filter", "label=" + label, "--filter", f"name=^/{name}$")
+    cid = None
     try:
         # Pass the generated password by name, never in command arguments or output.
         cid = docker(
@@ -105,9 +108,19 @@ def server():
             "--env", "POSTGRES_PASSWORD", IMAGE,
             env={**os.environ, "POSTGRES_PASSWORD": password},
         )
+        if docker(*query) != cid or not cid:
+            raise RuntimeError("Disposable container ownership mismatch")
+        mounts = json.loads(docker("inspect", "--format", "{{json .Mounts}}", cid))
+        tmpfs = json.loads(docker("inspect", "--format", "{{json .HostConfig.Tmpfs}}", cid))
+        data = "/var/lib/postgresql/data"
+        if tmpfs != {data: "rw,size=512m"} or any(
+            mount["Type"] != "tmpfs" or mount["Destination"] != data for mount in mounts
+        ):
+            raise RuntimeError("Unexpected disposable PostgreSQL storage")
         host, port = docker("port", cid, "5432/tcp").split(":")
         if host != "127.0.0.1" or not 1024 <= int(port) <= 65535 or int(port) == 5432:
             raise RuntimeError("Unsafe PostgreSQL test port mapping")
+        print(f"Verified {name} {host}:{port} tmpfs only, admin database {user}")
         pg = TestServer(int(port), user, password)
         deadline = time.monotonic() + 40
         while True:
@@ -123,9 +136,10 @@ def server():
         yield pg
     finally:
         # Also handle failure between Docker creating the container and returning its ID.
-        query = ("ps", "-aq", "--no-trunc", "--filter", "label=" + label, "--filter", f"name=^/{name}$")
         owned = docker(*query)
         if owned:
+            if len(owned.splitlines()) != 1 or (cid and owned != cid):
+                raise RuntimeError("Cannot verify disposable container for cleanup")
             docker("rm", "--force", owned)
         assert not docker(*query), "Disposable container still exists"
         print("Disposable container and tmpfs cleanup verified")
@@ -138,7 +152,9 @@ def models():
         POSTGRES_PATIENTS_TABLE="patients",
         POSTGRES_MEDICAL_HISTORY_TABLE="medical_history",
     )
-    with patch("dotenv.load_dotenv"), patch.dict(sys.modules, {"app.utils.config": tables}):
+    # Restore only the config entry. Restoring all of sys.modules can unload asyncpg.
+    with patch("dotenv.load_dotenv"), pytest.MonkeyPatch.context() as isolated:
+        isolated.setitem(sys.modules, "app.utils.config", tables)
         from app.backend import models
 
         yield models
