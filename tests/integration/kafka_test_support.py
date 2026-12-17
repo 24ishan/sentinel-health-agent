@@ -203,6 +203,20 @@ class Topic:
         finally:
             consumer.close(autocommit=False, timeout_ms=2000)
 
+    def require_missing_offsets(self):
+        # The first coordinator lookup may still be creating __consumer_offsets.
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                existing = self.offsets()
+                break
+            except KafkaError as exc:
+                if not exc.retriable or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+        if existing != {tp.partition: -1 for tp in self.partitions}:
+            raise RuntimeError("Expected no existing offsets on fresh test partitions")
+
     def initialize(self):
         with self.assigned_consumer() as consumer:
             zero = dict.fromkeys(self.partitions, 0)
@@ -211,18 +225,7 @@ class Topic:
                 or consumer.end_offsets(self.partitions) != zero
             ):
                 raise RuntimeError("Refusing to initialize a nonempty topic")
-            # The first coordinator lookup may still be creating __consumer_offsets.
-            deadline = time.monotonic() + 20
-            while True:
-                try:
-                    existing = self.offsets()
-                    break
-                except KafkaError as exc:
-                    if not exc.retriable or time.monotonic() >= deadline:
-                        raise
-                    time.sleep(0.1)
-            if existing != {tp.partition: -1 for tp in self.partitions}:
-                raise RuntimeError("Refusing to overwrite existing offsets")
+            self.require_missing_offsets()
             consumer.commit(
                 offsets={tp: OffsetAndMetadata(0, "", -1) for tp in self.partitions},
                 timeout_ms=10000,
@@ -234,6 +237,13 @@ class Topic:
 @pytest.fixture
 def topic(broker, request):
     count = getattr(request, "param", 1)
+    topic = create_topic(broker, count)
+    topic.initialize()
+    return topic
+
+
+def create_topic(broker, count):
+    """Create an empty topic without installing group offsets."""
     name = "sentinel-test-" + uuid4().hex
     broker.verify()
     broker.admin.create_topics([NewTopic(name, count, 1)], timeout_ms=10000)
@@ -250,9 +260,7 @@ def topic(broker, request):
         if time.monotonic() >= deadline:
             raise TimeoutError("Kafka topic leaders unavailable")
         time.sleep(0.1)
-    topic = Topic(broker, name, [TopicPartition(name, i) for i in range(count)])
-    topic.initialize()
-    return topic
+    return Topic(broker, name, [TopicPartition(name, i) for i in range(count)])
 
 
 @pytest.fixture
