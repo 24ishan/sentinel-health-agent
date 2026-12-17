@@ -49,9 +49,13 @@ DATABASE_URL = (
     f"{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}"
 )
 
-# Kafka Configuration
-KAFKA_BOOTSTRAP_SERVERS = _get_env("KAFKA_BOOTSTRAP_SERVERS", required=True)
-KAFKA_CONSUMER_TOPIC = _get_env("KAFKA_CONSUMER_TOPIC", required=True)
+
+def __getattr__(name: str) -> str:
+    """Require Kafka settings only for callers importing those settings."""
+    if name in ("KAFKA_BOOTSTRAP_SERVERS", "KAFKA_CONSUMER_TOPIC"):
+        return _get_env(name)
+    raise AttributeError(name)
+
 
 # Ollama Configuration
 OLLAMA_HOST = _get_env("OLLAMA_HOST", required=True)
