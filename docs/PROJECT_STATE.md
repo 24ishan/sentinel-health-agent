@@ -4,7 +4,9 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**W1.2 — shared development context.** The current work is development workflow optimization. This page gives human developers and AI assistants a common starting point. The next application implementation phase is 9.1D. Workflow changes do not authorize application deployment, database changes or consumer activation.
+**W3.4 — GitHub Actions CI implemented locally.** The [workflow](../.github/workflows/ci.yml) defines Ruff and unit checks for pull requests targeting `main` and pushes to `main`. **Hosted validation is pending.**
+
+W3.2 verified a clean Python 3.11 installation, `pip check` and 221 passing unit tests locally. After formatting in W3.3, all 54 Python files passed Ruff lint and format checks and all 221 unit tests passed again. See [local verification](../README.md#ci-and-local-verification). Workflow changes do not authorize deployment, database changes or consumer activation.
 
 ## Completed work
 

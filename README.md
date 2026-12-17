@@ -13,6 +13,20 @@ An AI-powered, real-time clinical alert monitoring system. Consumes patient vita
 - [Alert persistence, migrations and delivery guarantees](docs/alert-persistence-foundation.md)
 - [Regression commands and opt-in integration tests](docs/alert-persistence-foundation.md#phase-91c-verification)
 
+### CI and local verification
+
+The [CI workflow](.github/workflows/ci.yml) defines two checks for pull requests targeting `main` (including drafts) and pushes to `main`. **Ruff** checks lint and formatting. **Unit tests** checks dependencies and runs only `tests/unit`. Neither job requires application credentials or running services.
+
+To reproduce both checks from the repository root in a fresh Python 3.11 environment, run the following commands. The development requirements include Ruff.
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pip check
+ruff check .
+ruff format --check .
+SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit --tb=short -ra
+```
+
 ## 🏗️ Architecture
 
 **Active path.** The diagram shows FastAPI's enrichment-first pipeline. Retrieval or inference failures can prevent an alert from being saved.
