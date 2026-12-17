@@ -10,6 +10,7 @@ import time
 from datetime import datetime
 from typing import Optional
 
+from langchain_core.documents import Document
 from langchain_ollama import OllamaEmbeddings, OllamaLLM
 from langchain_postgres import PGVectorStore, PGEngine
 
@@ -110,6 +111,16 @@ class MedicalRAG:
             raise RuntimeError("Vector store not initialized. Call initialize() first.")
         return self.vector_store
 
+    async def retrieve_guidelines(self, heart_rate: int) -> list[Document]:
+        """Return matching documents without synthesizing fallback advice."""
+        store = await self._get_store()
+        query = f"Clinical guidelines for heart rate of {heart_rate} BPM"
+        return await store.asimilarity_search(query, k=VECTOR_SEARCH_K)
+
+    async def generate_once(self, prompt: str) -> str:
+        """One invocation. Durable callers own retries and error classification."""
+        return await self.llm.ainvoke(prompt)
+
     @async_retry(OLLAMA_RETRY_CONFIG)
     async def _call_ollama_embeddings(self, query: str) -> list[float]:
         """Call Ollama embeddings with retry logic."""
@@ -118,7 +129,7 @@ class MedicalRAG:
     @async_retry(OLLAMA_RETRY_CONFIG)
     async def _call_ollama_llm(self, prompt: str) -> str:
         """Call Ollama LLM with retry logic."""
-        return await self.llm.ainvoke(prompt)
+        return await self.generate_once(prompt)
 
     def _validate_heart_rate(self, heart_rate: int) -> None:
         """
@@ -164,12 +175,7 @@ class MedicalRAG:
             # Validate input
             self._validate_heart_rate(heart_rate)
 
-            # Get vector store
-            store = await self._get_store()
-
-            # Search for relevant clinical documents
-            query = f"Clinical guidelines for heart rate of {heart_rate} BPM"
-            docs = await store.asimilarity_search(query, k=VECTOR_SEARCH_K)
+            docs = await self.retrieve_guidelines(heart_rate)
 
             if not docs:
                 logger.warning(f"No documents found for HR {heart_rate} BPM")
