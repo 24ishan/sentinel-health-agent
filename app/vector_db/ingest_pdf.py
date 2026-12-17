@@ -9,6 +9,7 @@ Usage:
     manager = await PostgresRAGManager.create(engine, table_name, ollama_host)
     await manager.index_file("path/to/file.pdf")
 """
+
 import asyncio
 import hashlib
 import os
@@ -53,7 +54,9 @@ class PostgresRAGManager:
     # ── Factory ───────────────────────────────────────────────────────────
 
     @classmethod
-    async def create(cls, engine, table_name: str, ollama_host: str) -> "PostgresRAGManager":
+    async def create(
+        cls, engine, table_name: str, ollama_host: str
+    ) -> "PostgresRAGManager":
         """
         Create and fully initialise a PostgresRAGManager instance.
 
@@ -125,7 +128,9 @@ class PostgresRAGManager:
             logger.info(f"Table '{self.table_name}' initialised.")
         except Exception as exc:
             if "already exists" in str(exc).lower():
-                logger.info(f"Table '{self.table_name}' already exists. Skipping creation.")
+                logger.info(
+                    f"Table '{self.table_name}' already exists. Skipping creation."
+                )
             else:
                 logger.error(f"Unexpected error during table init: {exc}")
                 raise
@@ -244,7 +249,9 @@ class PostgresRAGManager:
             return []
         try:
             results = await self.vector_store.asimilarity_search(query, k=limit)
-            logger.debug(f"🔍 Search returned {len(results)} results for: {query[:50]}...")
+            logger.debug(
+                f"🔍 Search returned {len(results)} results for: {query[:50]}..."
+            )
             return results
         except Exception as exc:
             logger.error(f"Search failed: {exc}", exc_info=True)
@@ -262,8 +269,12 @@ if __name__ == "__main__":
 
         from app.utils.config import DATABASE_URL, OLLAMA_HOST, VECTOR_TABLE_NAME
 
-        _engine = create_async_engine(DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=0)
-        manager = await PostgresRAGManager.create(_engine, VECTOR_TABLE_NAME, OLLAMA_HOST)
+        _engine = create_async_engine(
+            DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=0
+        )
+        manager = await PostgresRAGManager.create(
+            _engine, VECTOR_TABLE_NAME, OLLAMA_HOST
+        )
 
         pdf_path = "data/tachycardia_1.pdf"
         if os.path.exists(pdf_path):

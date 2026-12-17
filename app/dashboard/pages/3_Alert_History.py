@@ -5,15 +5,19 @@ Shows a full history of clinical alerts for a selected patient with:
   • Alert severity metrics
   • Expandable AI advice per row
 """
+
 import requests
 import pandas as pd
 import streamlit as st
 
 from app.alert_presentation import display_alert
+
 st.set_page_config(page_title="Alert History", page_icon="📊", layout="wide")
 BACKEND = "http://127.0.0.1:8000"
 st.title("📊 Patient Alert History")
 st.caption("Clinical alert timeline for individual patients")
+
+
 def get_patients() -> list:
     try:
         r = requests.get(f"{BACKEND}/patients", timeout=5)
@@ -22,6 +26,8 @@ def get_patients() -> list:
     except Exception:
         pass
     return []
+
+
 def fetch_history(patient_id: str, limit: int) -> list:
     try:
         r = requests.get(
@@ -34,11 +40,15 @@ def fetch_history(patient_id: str, limit: int) -> list:
     except Exception as e:
         st.error(f"❌ Cannot reach backend: {e}")
     return []
+
+
 # ── Patient selection ─────────────────────────────────────────────────────────
 patients = get_patients()
 patient_options = {f"{p['id']} — {p['full_name']}": p["id"] for p in patients}
 if not patient_options:
-    st.warning("No patients registered. Please register a patient first via **Patient Onboarding**.")
+    st.warning(
+        "No patients registered. Please register a patient first via **Patient Onboarding**."
+    )
     st.stop()
 col1, col2 = st.columns([3, 1])
 with col1:

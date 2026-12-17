@@ -4,11 +4,7 @@ import os
 from typing import Optional
 
 
-def _get_env(
-        key: str,
-        default: Optional[str] = None,
-        required: bool = True
-) -> str:
+def _get_env(key: str, default: Optional[str] = None, required: bool = True) -> str:
     """
     Get environment variable with validation.
 
@@ -36,18 +32,13 @@ POSTGRES_USER_NAME = _get_env("POSTGRES_USER_NAME", required=True)
 POSTGRES_PASSWORD = _get_env("POSTGRES_PASSWORD", required=True)
 POSTGRES_DB = _get_env("POSTGRES_DB", required=True)
 POSTGRES_CLINICAL_ALERTS_TABLE = _get_env(
-    "POSTGRES_CLINICAL_ALERTS_TABLE",
-    required=True
+    "POSTGRES_CLINICAL_ALERTS_TABLE", required=True
 )
 POSTGRES_PATIENTS_TABLE = _get_env(
-    "POSTGRES_PATIENTS_TABLE",
-    default="patients",
-    required=False
+    "POSTGRES_PATIENTS_TABLE", default="patients", required=False
 )
 POSTGRES_MEDICAL_HISTORY_TABLE = _get_env(
-    "POSTGRES_MEDICAL_HISTORY_TABLE",
-    default="medical_history",
-    required=False
+    "POSTGRES_MEDICAL_HISTORY_TABLE", default="medical_history", required=False
 )
 VECTOR_TABLE_NAME = _get_env("VECTOR_TABLE_NAME", required=True)
 

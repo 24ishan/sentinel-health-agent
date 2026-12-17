@@ -4,6 +4,7 @@ Sentinel Health Agent — application package.
 Exposes setup_logging() so every sub-module can obtain the same
 named logger without duplicating handlers on repeated imports.
 """
+
 import logging
 import os
 import sys

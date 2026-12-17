@@ -23,7 +23,10 @@ def alert():
         POSTGRES_PATIENTS_TABLE="patients",
         POSTGRES_MEDICAL_HISTORY_TABLE="medical_history",
     )
-    with patch("dotenv.load_dotenv"), patch.dict(sys.modules, {"app.utils.config": tables}):
+    with (
+        patch("dotenv.load_dotenv"),
+        patch.dict(sys.modules, {"app.utils.config": tables}),
+    ):
         from app.backend.models import ClinicalAlert
 
         yield ClinicalAlert
@@ -61,20 +64,28 @@ def test_existing_alert_mapping(alert):
     assert table.primary_key.columns.keys() == ["id"]
     assert table.c.id.index
     assert table.c.patient_id.nullable
-    assert {fk.target_fullname for fk in table.c.patient_id.foreign_keys} == {"patients.id"}
+    assert {fk.target_fullname for fk in table.c.patient_id.foreign_keys} == {
+        "patients.id"
+    }
     assert alert.patient.property.back_populates == "alerts"
     assert table.c.heart_rate.type.python_type is int
     assert table.c.status.type.python_type is str
-    assert table.c.ai_advice.nullable and table.c.ai_advice.type.compile(dialect=PG) == "TEXT"
+    assert (
+        table.c.ai_advice.nullable
+        and table.c.ai_advice.type.compile(dialect=PG) == "TEXT"
+    )
     assert table.c.timestamp.type.timezone and table.c.timestamp.default.is_callable
     assert any(
-        isinstance(c, CheckConstraint) and str(c.sqltext) == "status IN ('NORMAL', 'WARNING', 'CRITICAL')"
+        isinstance(c, CheckConstraint)
+        and str(c.sqltext) == "status IN ('NORMAL', 'WARNING', 'CRITICAL')"
         for c in table.constraints
     )
 
 
 def test_transitional_writer_omits_workflow_fields(alert):
-    values = dict(patient_id="synthetic", heart_rate=130, status="CRITICAL", ai_advice="test")
+    values = dict(
+        patient_id="synthetic", heart_rate=130, status="CRITICAL", ai_advice="test"
+    )
     row = alert(**values)
     assert all(getattr(row, name) == value for name, value in values.items())
     # Server defaults only take effect on insert, not during object construction.
@@ -90,7 +101,9 @@ def test_named_workflow_constraints(alert):
         ("uq_clinical_alerts_event_id", ["event_id"])
     ]
     assert not any("event_id" in index.columns for index in table.indexes)
-    checks = {c.name for c in table.constraints if isinstance(c, CheckConstraint) and c.name}
+    checks = {
+        c.name for c in table.constraints if isinstance(c, CheckConstraint) and c.name
+    }
     assert checks == {
         "ck_clinical_alerts_enrichment_status",
         "ck_clinical_alerts_event_identity",
@@ -101,11 +114,14 @@ def test_named_workflow_constraints(alert):
     }
 
 
-@pytest.mark.parametrize(("suffix", "keys", "state"), [
-    ("pending", ["id"], "PENDING"),
-    ("retry_due", ["next_retry_at", "id"], "RETRY_PENDING"),
-    ("expired_lease", ["lease_expires_at", "id"], "PROCESSING"),
-])
+@pytest.mark.parametrize(
+    ("suffix", "keys", "state"),
+    [
+        ("pending", ["id"], "PENDING"),
+        ("retry_due", ["next_retry_at", "id"], "RETRY_PENDING"),
+        ("expired_lease", ["lease_expires_at", "id"], "PROCESSING"),
+    ],
+)
 def test_partial_index(alert, suffix, keys, state):
     name = f"ix_clinical_alerts_{suffix}"
     index = next(i for i in alert.__table__.indexes if i.name == name)
@@ -134,8 +150,13 @@ def test_migration_matches_workflow_constraints_and_indexes(alert):
         if constraint.name:
             assert f"ADD CONSTRAINT {constraint.name} " in sql
             if isinstance(constraint, CheckConstraint):
-                assert f"ADD CONSTRAINT {constraint.name} CHECK ({constraint.sqltext})" in sql
+                assert (
+                    f"ADD CONSTRAINT {constraint.name} CHECK ({constraint.sqltext})"
+                    in sql
+                )
     for index in table.indexes:
         if index.dialect_options["postgresql"]["where"] is not None:
             ddl = str(CreateIndex(index).compile(dialect=PG))
-            assert ddl.replace("ON clinical_alerts ", "ON public.clinical_alerts ") in sql
+            assert (
+                ddl.replace("ON clinical_alerts ", "ON public.clinical_alerts ") in sql
+            )

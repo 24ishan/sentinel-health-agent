@@ -24,12 +24,20 @@ st.markdown("---")
 col1, col2 = st.columns(2)
 
 with col1:
-    st.info("### 🚨 Live Alerts\nReal-time incoming vitals monitoring from Kafka stream.\n\n👈 Go to **Live Alerts** in the sidebar.")
-    st.info("### 📋 Patient Onboarding\nRegister patients with demographics and full medical history.\n\n👈 Go to **Patient Onboarding** in the sidebar.")
+    st.info(
+        "### 🚨 Live Alerts\nReal-time incoming vitals monitoring from Kafka stream.\n\n👈 Go to **Live Alerts** in the sidebar."
+    )
+    st.info(
+        "### 📋 Patient Onboarding\nRegister patients with demographics and full medical history.\n\n👈 Go to **Patient Onboarding** in the sidebar."
+    )
 
 with col2:
-    st.info("### 📊 Alert History\nView complete alert timeline for any patient.\n\n👈 Go to **Alert History** in the sidebar.")
-    st.info("### 💬 Nurse Chatbot\nAsk the AI about any patient — powered by LangGraph + RAG.\n\n👈 Go to **Nurse Chatbot** in the sidebar.")
+    st.info(
+        "### 📊 Alert History\nView complete alert timeline for any patient.\n\n👈 Go to **Alert History** in the sidebar."
+    )
+    st.info(
+        "### 💬 Nurse Chatbot\nAsk the AI about any patient — powered by LangGraph + RAG.\n\n👈 Go to **Nurse Chatbot** in the sidebar."
+    )
 
 st.markdown("---")
 st.markdown(

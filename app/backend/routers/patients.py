@@ -31,11 +31,12 @@ router = APIRouter(prefix="/patients", tags=["Patients"])
 # Patient CRUD
 # ─────────────────────────────────────────────────────────────
 
+
 @router.post("", response_model=PatientResponse, status_code=201)
 async def register_patient(payload: PatientCreate, request: Request):
     """Register a new patient. ID is auto-generated as a UUID."""
     async with request.app.state.session_factory() as session:
-        patient_id = f"PAT-{uuid.uuid4().hex[:8].upper()}"   # e.g. PAT-3F2A1B4C
+        patient_id = f"PAT-{uuid.uuid4().hex[:8].upper()}"  # e.g. PAT-3F2A1B4C
         patient = Patient(id=patient_id, **payload.model_dump())
         session.add(patient)
         await session.commit()
@@ -58,7 +59,9 @@ async def get_patient(patient_id: str, request: Request):
     async with request.app.state.session_factory() as session:
         patient = await session.get(Patient, patient_id)
         if not patient:
-            raise HTTPException(status_code=404, detail=f"Patient '{patient_id}' not found.")
+            raise HTTPException(
+                status_code=404, detail=f"Patient '{patient_id}' not found."
+            )
         return patient
 
 
@@ -68,7 +71,9 @@ async def update_patient(patient_id: str, payload: PatientUpdate, request: Reque
     async with request.app.state.session_factory() as session:
         patient = await session.get(Patient, patient_id)
         if not patient:
-            raise HTTPException(status_code=404, detail=f"Patient '{patient_id}' not found.")
+            raise HTTPException(
+                status_code=404, detail=f"Patient '{patient_id}' not found."
+            )
 
         for field, value in payload.model_dump(exclude_none=True).items():
             setattr(patient, field, value)
@@ -84,8 +89,13 @@ async def update_patient(patient_id: str, payload: PatientUpdate, request: Reque
 # Medical History (separate table — isolated for data safety)
 # ─────────────────────────────────────────────────────────────
 
-@router.post("/{patient_id}/history", response_model=MedicalHistoryResponse, status_code=201)
-async def upsert_medical_history(patient_id: str, payload: MedicalHistoryCreate, request: Request):
+
+@router.post(
+    "/{patient_id}/history", response_model=MedicalHistoryResponse, status_code=201
+)
+async def upsert_medical_history(
+    patient_id: str, payload: MedicalHistoryCreate, request: Request
+):
     """
     Create or update medical history for a patient.
     Uses upsert semantics — safe to call multiple times.
@@ -94,7 +104,9 @@ async def upsert_medical_history(patient_id: str, payload: MedicalHistoryCreate,
         # Ensure patient exists
         patient = await session.get(Patient, patient_id)
         if not patient:
-            raise HTTPException(status_code=404, detail=f"Patient '{patient_id}' not found.")
+            raise HTTPException(
+                status_code=404, detail=f"Patient '{patient_id}' not found."
+            )
 
         result = await session.execute(
             select(MedicalHistory).where(MedicalHistory.patient_id == patient_id)
@@ -127,12 +139,6 @@ async def get_medical_history(patient_id: str, request: Request):
         if not history:
             raise HTTPException(
                 status_code=404,
-                detail=f"No medical history found for patient '{patient_id}'."
+                detail=f"No medical history found for patient '{patient_id}'.",
             )
         return history
-
-
-
-
-
-

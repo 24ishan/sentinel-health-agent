@@ -19,7 +19,10 @@ with patch("dotenv.load_dotenv"):
 
 
 BASE = {
-    "id": 1, "patient_id": "synthetic", "status": "CRITICAL", "heart_rate": 130,
+    "id": 1,
+    "patient_id": "synthetic",
+    "status": "CRITICAL",
+    "heart_rate": 130,
     "timestamp": datetime(2025, 2, 1, 10, 30),
 }
 STATES = [
@@ -36,23 +39,42 @@ def test_history_response_from_attributes():
     adapter = TypeAdapter(list[ClinicalAlertResponse])
     event = uuid4()
     instant = datetime.fromisoformat("2025-02-01T16:00:00+05:30")
-    legacy = SimpleNamespace(**BASE, enrichment_status="LEGACY", ai_advice="Stored advice")
+    legacy = SimpleNamespace(
+        **BASE, enrichment_status="LEGACY", ai_advice="Stored advice"
+    )
     pending = SimpleNamespace(
         **(BASE | {"id": 2, "patient_id": None, "timestamp": instant}),
-        enrichment_status="PENDING", event_id=event, event_timestamp=instant,
-        ai_advice=None, lease_token=uuid4(), lease_expires_at=instant, next_retry_at=instant,
-        enrichment_attempts=2, last_error_code="TEST",
+        enrichment_status="PENDING",
+        event_id=event,
+        event_timestamp=instant,
+        ai_advice=None,
+        lease_token=uuid4(),
+        lease_expires_at=instant,
+        next_retry_at=instant,
+        enrichment_attempts=2,
+        last_error_code="TEST",
     )
     validated = adapter.validate_python([pending, legacy])
     first, second = json.loads(adapter.dump_json(validated))
     assert first == {
-        **BASE, "id": 2, "patient_id": None, "timestamp": instant.isoformat(),
-        "event_id": str(event), "event_timestamp": instant.isoformat(),
-        "enrichment_status": "PENDING", "ai_advice": None, "enriched_at": None,
+        **BASE,
+        "id": 2,
+        "patient_id": None,
+        "timestamp": instant.isoformat(),
+        "event_id": str(event),
+        "event_timestamp": instant.isoformat(),
+        "enrichment_status": "PENDING",
+        "ai_advice": None,
+        "enriched_at": None,
     }
     assert second == {
-        **BASE, "timestamp": BASE["timestamp"].isoformat(), "ai_advice": "Stored advice",
-        "enrichment_status": "LEGACY", "event_id": None, "event_timestamp": None, "enriched_at": None,
+        **BASE,
+        "timestamp": BASE["timestamp"].isoformat(),
+        "ai_advice": "Stored advice",
+        "enrichment_status": "LEGACY",
+        "event_id": None,
+        "event_timestamp": None,
+        "enriched_at": None,
     }
 
 
@@ -70,8 +92,12 @@ def test_missing_advice_preserves_severity(state, fallback):
 def test_completed_advice_and_completion_time():
     instant = datetime.fromisoformat("2025-02-01T12:00:00+01:00")
     response = ClinicalAlertResponse(
-        **BASE, enrichment_status="COMPLETED", event_id=uuid4(), event_timestamp=instant,
-        ai_advice="Stored advice", enriched_at=instant,
+        **BASE,
+        enrichment_status="COMPLETED",
+        event_id=uuid4(),
+        event_timestamp=instant,
+        ai_advice="Stored advice",
+        enriched_at=instant,
     )
     data = response.model_dump(mode="json")
     assert data["enriched_at"] == instant.isoformat()
@@ -86,7 +112,9 @@ def test_api_rejects_unknown_state_but_dashboard_is_defensive():
     assert display["ai_advice"] == "AI advice unavailable"
 
 
-@pytest.mark.parametrize("missing", ["", "  ", "\t\n", pd.NA, pd.NaT, float("nan"), "None", "NaN", "<NA>"])
+@pytest.mark.parametrize(
+    "missing", ["", "  ", "\t\n", pd.NA, pd.NaT, float("nan"), "None", "NaN", "<NA>"]
+)
 def test_dashboard_missing_advice(missing):
     alert = dict(BASE, ai_advice=missing, enrichment_status="PROCESSING")
     assert display_alert(alert)["ai_advice"] == "Generating AI advice"
@@ -99,14 +127,32 @@ def test_mixed_dashboard_frame():
         dict(BASE, enrichment_status="PENDING", event_id=uuid4(), lease_token=uuid4()),
     ]
     df = pd.DataFrame(display_alert(alert) for alert in alerts)
-    assert list(df) == ["timestamp", "patient_id", "heart_rate", "status", "enrichment_status", "ai_advice"]
+    assert list(df) == [
+        "timestamp",
+        "patient_id",
+        "heart_rate",
+        "status",
+        "enrichment_status",
+        "ai_advice",
+    ]
     assert df["enrichment_status"].tolist() == ["LEGACY", "LEGACY", "PENDING"]
-    assert df["ai_advice"].tolist() == ["Historical advice", "AI advice unavailable", "AI advice pending"]
+    assert df["ai_advice"].tolist() == [
+        "Historical advice",
+        "AI advice unavailable",
+        "AI advice pending",
+    ]
 
 
 def test_chatbot_recent_alerts_without_database():
-    rows = [SimpleNamespace(**BASE, enrichment_status=state, ai_advice=None) for state, _ in STATES]
-    rows.append(SimpleNamespace(**BASE, enrichment_status="LEGACY", ai_advice="Historical advice"))
+    rows = [
+        SimpleNamespace(**BASE, enrichment_status=state, ai_advice=None)
+        for state, _ in STATES
+    ]
+    rows.append(
+        SimpleNamespace(
+            **BASE, enrichment_status="LEGACY", ai_advice="Historical advice"
+        )
+    )
     result = Mock()
     result.scalars.return_value.all.return_value = rows
     session = Mock(execute=AsyncMock(return_value=result))
@@ -116,7 +162,9 @@ def test_chatbot_recent_alerts_without_database():
         POSTGRES_MEDICAL_HISTORY_TABLE="medical_history",
     )
     with patch.dict(sys.modules, {"app.utils.config": tables}):
-        context = asyncio.run(PatientToolkit(session)._tool_get_recent_alerts("synthetic", limit=7))
+        context = asyncio.run(
+            PatientToolkit(session)._tool_get_recent_alerts("synthetic", limit=7)
+        )
     lines = context.splitlines()[1:]
     assert len(lines) == len(rows)
     for line, (state, fallback) in zip(lines[:-1], STATES, strict=True):

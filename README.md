@@ -6,7 +6,54 @@ An AI-powered, real-time clinical alert monitoring system. Consumes patient vita
 
 ---
 
+## Developer guide
+
+- [Project state and immediate roadmap](docs/PROJECT_STATE.md)
+- [Engineering instructions](AGENTS.md)
+- [Alert persistence, migrations and delivery guarantees](docs/alert-persistence-foundation.md)
+- [Regression commands and opt-in integration tests](docs/alert-persistence-foundation.md#phase-91c-verification)
+
+### Repository Codex skills
+
+**Verified in PyCharm — explicit file-based execution.** Ask Codex to read and follow the skill file using its path from the repository root. Use one prompt per task.
+
+```text
+Read and follow .agents/skills/sentinel-review/SKILL.md. Review the staged diff for regressions and missing tests.
+Read and follow .agents/skills/sentinel-verify/SKILL.md. Verify the current changes.
+Read and follow .agents/skills/sentinel-prepare-pr/SKILL.md. Prepare a checkpoint and a PR draft against main.
+```
+
+**Optional native invocation.** Codex interfaces that discover these skills can use the prompts below. The current PyCharm integration does not discover them, so native invocation remains unverified there.
+
+```text
+$sentinel-review Review the staged diff for regressions and missing tests.
+$sentinel-verify Check the current changes using focused local tests.
+$sentinel-prepare-pr Prepare a checkpoint and a PR draft against main.
+```
+
+[Review](.agents/skills/sentinel-review/SKILL.md) is read-only.
+[Verification](.agents/skills/sentinel-verify/SKILL.md) requires separate approval for disposable integration tests.
+[Preparation](.agents/skills/sentinel-prepare-pr/SKILL.md) also accepts checkpoint-only or PR-only requests and proposes changes without staging or publishing them.
+
+### CI and local verification
+
+The [CI workflow](.github/workflows/ci.yml) defines two checks for pull requests targeting `main` (including drafts) and pushes to `main`. **Ruff** checks lint and formatting. **Unit tests** checks dependencies and runs only `tests/unit`. Neither job requires application credentials or running services.
+
+To reproduce both checks from the repository root in a fresh Python 3.11 environment, run the following commands. The development requirements include Ruff.
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pip check
+ruff check .
+ruff format --check .
+SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit --tb=short -ra
+```
+
 ## 🏗️ Architecture
+
+**Active path.** The diagram shows FastAPI's enrichment-first pipeline. Retrieval or inference failures can prevent an alert from being saved.
+
+**Implemented but inactive.** The durable coordinator can store pending alerts before AI enrichment and commit Kafka offsets after eligible handling. FastAPI still starts the original consumer. See the [delivery contract](docs/alert-persistence-foundation.md#phase-91c-durable-kafka-delivery).
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -73,7 +120,7 @@ An AI-powered, real-time clinical alert monitoring system. Consumes patient vita
 
 ## 🔄 Data Flow
 
-### Alert Pipeline
+### Active Alert Pipeline
 ```
 simulator.py  →  Kafka (vitals_stream)  →  KafkaConsumerService
     →  ProcessAlerts:
@@ -108,9 +155,11 @@ Nurse types message  →  POST /chat  →  LangGraph Agent:
 
 | Component | File | Responsibility |
 |-----------|------|----------------|
-| **FastAPI App** | `app/backend/main.py` | Lifespan, router registration (≈90 lines) |
+| **FastAPI App** | `app/backend/main.py` | Lifespan, router registration |
 | **Database** | `app/backend/database.py` | Async engine, `async_sessionmaker`, env validation |
 | **Kafka Consumer** | `app/backend/services/kafka_consumer.py` | `KafkaConsumerService` — polling loop, retry, graceful shutdown |
+| **Durable delivery (inactive)** | `app/backend/services/kafka_delivery.py`, `durable_kafka_consumer.py` | Partition coordination, manual commits and record classification |
+| **Standalone persistence** | `app/backend/services/alert_ingestion.py`, `rejection_persistence.py` | Idempotent alerts and durable rejection evidence |
 | **Alert Processor** | `app/backend/services/process_alerts.py` | Patient-aware alert enrichment pipeline |
 | **RAG Service** | `app/backend/services/rag_service.py` | pgvector similarity search + Ollama LLM (`MedicalRAG`) |
 | **Alert History** | `app/backend/services/history.py` | PostgreSQL alert retrieval |
@@ -120,13 +169,13 @@ Nurse types message  →  POST /chat  →  LangGraph Agent:
 | **Core Router** | `app/backend/routers/core.py` | `/` `/health` `/health/rag` `/history` `/upload` |
 | **Patients Router** | `app/backend/routers/patients.py` | CRUD for Patient + MedicalHistory |
 | **Chatbot Router** | `app/backend/routers/chatbot.py` | `POST /chat`, session management |
-| **DB Models** | `app/backend/models.py` | SQLAlchemy 2.x ORM (Patient, MedicalHistory, ClinicalAlert) |
+| **DB Models** | `app/backend/models.py` | SQLAlchemy 2.x ORM (Patient, MedicalHistory, ClinicalAlert, IngestionRejection) |
 | **Schemas** | `app/backend/schemas.py` | Pydantic request/response validation |
 | **Config** | `app/utils/config.py` | Environment variable loading with validation |
 | **Retry** | `app/utils/retry.py` | Async retry decorator with exponential backoff + jitter |
 | **PDF Ingestor** | `app/vector_db/ingest_pdf.py` | `PostgresRAGManager` — PDF → chunk → embed → pgvector |
 | **Simulator** | `simulator.py` | Kafka vitals producer (round-robin, keyed by patient) |
-| **DB Init** | `init_db.py` | Schema creation (pgvector extension + all tables) |
+| **DB Init** | `init_db.py` | Schema creation (pgvector extension + ORM tables) |
 
 ---
 
@@ -136,10 +185,11 @@ Nurse types message  →  POST /chat  →  LangGraph Agent:
 sentinel-health-agent/
 ├── app/
 │   ├── __init__.py                    # setup_logging() — shared named logger
+│   ├── alert_presentation.py          # Shared alert display helpers
 │   ├── backend/
 │   │   ├── main.py                    # FastAPI app, lifespan, router registration
 │   │   ├── database.py                # Async engine + async_sessionmaker
-│   │   ├── models.py                  # SQLAlchemy 2.x ORM models (3 tables)
+│   │   ├── models.py                  # SQLAlchemy 2.x ORM models (4 tables)
 │   │   ├── schemas.py                 # Pydantic request/response schemas
 │   │   ├── constants.py               # Kafka + app-level constants
 │   │   ├── agent/
@@ -152,7 +202,11 @@ sentinel-health-agent/
 │   │   │   └── chatbot.py             # /chat endpoints + session management
 │   │   ├── services/
 │   │   │   ├── kafka_consumer.py      # KafkaConsumerService class
-│   │   │   ├── process_alerts.py      # Alert enrichment pipeline
+│   │   │   ├── process_alerts.py      # Active enrichment-first pipeline
+│   │   │   ├── kafka_delivery.py      # Inactive delivery coordinator
+│   │   │   ├── durable_kafka_consumer.py # Record handling and eligibility
+│   │   │   ├── alert_ingestion.py     # Standalone alert persistence
+│   │   │   ├── rejection_persistence.py # Rejection evidence
 │   │   │   ├── rag_service.py         # MedicalRAG class
 │   │   │   ├── history.py             # AlertHistory class
 │   │   │   └── prompts.py             # ClinicalPrompts class
@@ -171,6 +225,9 @@ sentinel-health-agent/
 │       ├── ingest_pdf.py              # PostgresRAGManager — PDF → pgvector pipeline
 │       └── data/
 │           └── tachycardia_1.pdf      # Sample clinical knowledge PDF
+├── docs/                              # Project state and persistence contracts
+├── migrations/                        # Reviewed SQL migrations
+├── tests/                             # Unit and opt-in integration suites
 ├── simulator.py                       # Kafka vitals producer (round-robin)
 ├── init_db.py                         # DB schema setup
 ├── docker-compose.yml                 # PostgreSQL (pgvector) + Kafka + Kafka UI
@@ -183,45 +240,16 @@ sentinel-health-agent/
 
 ## 🗄️ Database Schema
 
-```sql
--- Patient demographics (PII-sensitive table)
-CREATE TABLE patients (
-    id              VARCHAR PRIMARY KEY,        -- auto-generated e.g. "PAT-3F2A1B4C"
-    full_name       VARCHAR(200) NOT NULL,
-    date_of_birth   DATE,
-    gender          VARCHAR(20),
-    contact_phone   VARCHAR(30),
-    contact_email   VARCHAR(200),
-    created_at      TIMESTAMPTZ DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ DEFAULT NOW()
-);
+The [ORM models](app/backend/models.py) define four application tables for fresh installations. The RAG service manages the knowledge store separately.
 
--- Medical history (separate table — isolated from demographics for data safety)
-CREATE TABLE medical_history (
-    id                  SERIAL PRIMARY KEY,
-    patient_id          VARCHAR REFERENCES patients(id) UNIQUE,
-    allergies           TEXT,
-    current_medications TEXT,
-    chronic_conditions  TEXT,
-    past_surgeries      TEXT,
-    family_history      TEXT,
-    notes               TEXT,
-    updated_at          TIMESTAMPTZ DEFAULT NOW()
-);
+| Table | Purpose |
+| --- | --- |
+| `patients` | Patient identity, demographics and contact details |
+| `medical_history` | Patient-linked allergies, medications, conditions and history |
+| `clinical_alerts` | Severity, measurement, optional advice, event identity and time, enrichment state, attempts, retry and lease fields, errors and completion time |
+| `ingestion_rejections` | Rejection code, optional event UUID and payload fingerprint keyed by Kafka topic, partition and offset |
 
--- Clinical alerts generated from Kafka vitals stream
-CREATE TABLE clinical_alerts (
-    id          SERIAL PRIMARY KEY,
-    patient_id  VARCHAR REFERENCES patients(id),
-    heart_rate  INTEGER,
-    status      VARCHAR CHECK (status IN ('NORMAL', 'WARNING', 'CRITICAL')),
-    ai_advice   TEXT,
-    timestamp   TIMESTAMPTZ DEFAULT NOW()
-);
-
--- pgvector embeddings table (medical knowledge base)
--- Created automatically by PostgresRAGManager on first run
-```
+See [database invariants](docs/alert-persistence-foundation.md#database-invariants) and [deployment notes](docs/alert-persistence-foundation.md#deployment-and-recovery) for constraints and differences between fresh and migrated schemas.
 
 ---
 
@@ -260,12 +288,15 @@ pip install -e .
 # or: pip install -r requirements.txt
 ```
 
-### 5. Initialize Database
+### 5. Initialize a fresh database
+
+For a verified new database, enable pgvector and create the four ORM tables, including `ingestion_rejections`.
 
 ```bash
 python init_db.py
-# Creates: patients, medical_history, clinical_alerts tables + pgvector extension
 ```
+
+`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. Migration 002 remains unapplied to the existing application database.
 
 ### 6. Start the Backend
 
@@ -424,12 +455,14 @@ services:
 
 ---
 
-## 💡 Suggested Additional Features
+## 💡 Future development
+
+Follow the [immediate roadmap](docs/PROJECT_STATE.md#immediate-roadmap) for worker readiness and controlled cutover. The ideas below are unprioritized suggestions.
 
 | Feature | Why It's Interesting |
 |---------|----------------------|
 | **SBAR Report Generation** | LangGraph multi-step autonomous reasoning per CRITICAL alert |
-| **Multi-vital analysis** | Add SpO2/BP to Kafka schema; detect dangerous vital combinations |
+| **Multi-vital analysis** | Use existing SpO2 readings and add BP; detect dangerous vital combinations |
 | **Human-in-the-loop** | `interrupt()` node before saving AI advice — nurse approves/edits |
 | **RAG evaluation page** | Show retrieved chunks + similarity scores per alert |
 | **Real MCP Server** | Wrap `patient_tools.py` with `FastMCP` (official MCP SDK) over SSE transport |

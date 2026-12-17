@@ -10,6 +10,7 @@ Usage:
     toolkit = PatientToolkit(session, rag_service)
     tools   = toolkit.get_tools()   # pass to ChatbotGraphBuilder(tools).build()
 """
+
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -25,25 +26,38 @@ logger = setup_logging()
 # Pydantic input schemas — give the LLM precise JSON schemas for each tool
 # ---------------------------------------------------------------------------
 
+
 class PatientIdInput(BaseModel):
     """Input schema for tools that take only a patient ID."""
-    patient_id: str = Field(..., description="The patient's unique identifier e.g. PATIENT_001")
+
+    patient_id: str = Field(
+        ..., description="The patient's unique identifier e.g. PATIENT_001"
+    )
 
 
 class RecentAlertsInput(BaseModel):
     """Input schema for get_recent_alerts."""
-    patient_id: str = Field(..., description="The patient's unique identifier e.g. PATIENT_001")
-    limit: int = Field(5, description="Number of recent alerts to retrieve (default 5, max 20)")
+
+    patient_id: str = Field(
+        ..., description="The patient's unique identifier e.g. PATIENT_001"
+    )
+    limit: int = Field(
+        5, description="Number of recent alerts to retrieve (default 5, max 20)"
+    )
 
 
 class MedicalKnowledgeInput(BaseModel):
     """Input schema for search_medical_knowledge."""
-    query: str = Field(..., description="Clinical question e.g. 'tachycardia treatment guidelines'")
+
+    query: str = Field(
+        ..., description="Clinical question e.g. 'tachycardia treatment guidelines'"
+    )
 
 
 # ---------------------------------------------------------------------------
 # Patient toolkit
 # ---------------------------------------------------------------------------
+
 
 class PatientToolkit:
     """
@@ -139,7 +153,9 @@ class PatientToolkit:
             lines = [f"Recent {len(alerts)} alert(s) for {patient_id}:"]
             for alert in alerts:
                 state = enrichment_label(alert.enrichment_status)
-                advice = advice_text(alert.ai_advice, state, advice_prefix="AI Advice: ")
+                advice = advice_text(
+                    alert.ai_advice, state, advice_prefix="AI Advice: "
+                )
                 lines.append(
                     f"  [{alert.timestamp.strftime('%Y-%m-%d %H:%M')}] "
                     f"Status: {alert.status} | HR: {alert.heart_rate} BPM | "
@@ -222,4 +238,3 @@ class PatientToolkit:
                 args_schema=MedicalKnowledgeInput,
             ),
         ]
-

@@ -20,7 +20,9 @@ MEASUREMENTS = {
 @pytest.fixture(scope="module")
 def simulator():
     with (
-        patch.dict(os.environ, {"KAFKA_BOOTSTRAP_SERVERS": "offline.invalid:9092"}, clear=True),
+        patch.dict(
+            os.environ, {"KAFKA_BOOTSTRAP_SERVERS": "offline.invalid:9092"}, clear=True
+        ),
         patch("dotenv.load_dotenv"),
         patch("logging.basicConfig"),
     ):
@@ -30,7 +32,9 @@ def simulator():
 
 
 def test_original_positional_constructor_assigns_uuid4(simulator):
-    reading = simulator.VitalsReading("synthetic-1", "2026-01-01T12:00:00+00:00", 110, 97, "WARNING")
+    reading = simulator.VitalsReading(
+        "synthetic-1", "2026-01-01T12:00:00+00:00", 110, 97, "WARNING"
+    )
     assert isinstance(reading.event_id, UUID)
     assert reading.event_id.version == 4
 
@@ -71,4 +75,7 @@ def test_producer_serializers_preserve_identity_on_resend(simulator):
     assert config["key_serializer"](reading.patient_id) == b"synthetic-1"
     for _ in range(3):
         payload = config["value_serializer"](reading.to_dict())
-        assert json.loads(payload.decode("utf-8")) == {**MEASUREMENTS, "event_id": str(event)}
+        assert json.loads(payload.decode("utf-8")) == {
+            **MEASUREMENTS,
+            "event_id": str(event),
+        }

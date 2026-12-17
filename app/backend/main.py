@@ -11,6 +11,7 @@ All business logic lives in dedicated modules:
   - app.backend.services.*      → business services
   - app.backend.routers.*       → HTTP route handlers
 """
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -72,7 +73,7 @@ async def lifespan(app: FastAPI):
     app.state.rag_service = rag_service
     app.state.kafka_service = kafka_service
     app.state.engine = engine
-    app.state.chatbot_graphs = {}   # session_id → compiled LangGraph
+    app.state.chatbot_graphs = {}  # session_id → compiled LangGraph
 
     yield  # Application is running
 
@@ -103,7 +104,6 @@ app = FastAPI(
 app.include_router(core_router.router)
 app.include_router(patients_router.router)
 app.include_router(chatbot_router.router)
-
 
 
 if __name__ == "__main__":

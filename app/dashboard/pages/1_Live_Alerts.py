@@ -2,6 +2,7 @@
 Live Alerts Page — Real-time incoming clinical alerts from Kafka.
 Auto-refreshes every N seconds and color-codes alerts by severity.
 """
+
 import time
 import requests
 import pandas as pd
@@ -18,12 +19,12 @@ st.caption("Real-time vitals monitoring via Kafka → FastAPI")
 
 # Friendly column name mapping
 COLUMN_LABELS = {
-    "timestamp":  "Time",
+    "timestamp": "Time",
     "patient_id": "Patient",
     "heart_rate": "Heart Rate (BPM)",
-    "status":     "Status",
+    "status": "Status",
     "enrichment_status": "AI Enrichment",
-    "ai_advice":  "AI Advice",
+    "ai_advice": "AI Advice",
 }
 
 
@@ -64,7 +65,9 @@ with st.sidebar:
     patient_options = {"All Patients": ""} | {
         f"{p['full_name']} ({p['id']})": p["id"] for p in patients
     }
-    selected_filter_label = st.selectbox("Filter by Patient", list(patient_options.keys()))
+    selected_filter_label = st.selectbox(
+        "Filter by Patient", list(patient_options.keys())
+    )
     selected_filter_id = patient_options[selected_filter_label]
 
     st.markdown("---")
@@ -81,8 +84,16 @@ while True:
         if alerts:
             displayed = [display_alert(alert) for alert in alerts]
             latest = displayed[0]
-            status_icon = "🔴" if latest["status"] == "CRITICAL" else "🟡" if latest["status"] == "WARNING" else "🟢"
-            patient_name = id_to_name.get(latest["patient_id"], latest["patient_id"] or "—")
+            status_icon = (
+                "🔴"
+                if latest["status"] == "CRITICAL"
+                else "🟡"
+                if latest["status"] == "WARNING"
+                else "🟢"
+            )
+            patient_name = id_to_name.get(
+                latest["patient_id"], latest["patient_id"] or "—"
+            )
 
             # Top metric cards
             m1, m2, m3, m4 = st.columns(4)
@@ -97,16 +108,22 @@ while True:
             # Build display dataframe
             st.subheader("Alert Feed")
             df = pd.DataFrame(displayed)
-            df["timestamp"] = pd.to_datetime(df["timestamp"]).dt.strftime("%Y-%m-%d %H:%M:%S")
+            df["timestamp"] = pd.to_datetime(df["timestamp"]).dt.strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
 
             # Replace patient_id with patient name
-            df["patient_id"] = df["patient_id"].map(lambda pid: id_to_name.get(pid, pid or "Unknown"))
+            df["patient_id"] = df["patient_id"].map(
+                lambda pid: id_to_name.get(pid, pid or "Unknown")
+            )
 
             # Select and rename columns
             display_cols = list(COLUMN_LABELS.keys())
             df = df[display_cols].rename(columns=COLUMN_LABELS)
 
-            st.dataframe(df.reset_index(drop=True), use_container_width=True, height=400)
+            st.dataframe(
+                df.reset_index(drop=True), use_container_width=True, height=400
+            )
         else:
             st.info("⏳ Waiting for alerts from Kafka stream...")
 

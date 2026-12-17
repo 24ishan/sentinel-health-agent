@@ -85,7 +85,7 @@ Persistence outcomes become final only after transaction exit. A lost commit res
 
 ## Phase 9.1C durable Kafka delivery
 
-**The new coordinator remains inactive.** FastAPI still uses the enrichment-first consumer. Activation requires Phase 9.1D enrichment workers and an explicitly approved Phase 9.1E cutover.
+**The new coordinator remains inactive.** FastAPI still uses the enrichment-first consumer. See [project state](PROJECT_STATE.md#immediate-roadmap) for current priorities and activation prerequisites.
 
 The new path provides **at-least-once delivery with idempotent PostgreSQL persistence**. A PostgreSQL transaction can commit before Kafka records the next offset. An interruption between those operations can replay a durable record. There is no end-to-end exactly-once guarantee.
 
@@ -112,7 +112,7 @@ In `app/backend/services/`, `kafka_delivery.py` dispatches raw records to `durab
 
 ## Deployment and recovery
 
-**[Migration 002](../migrations/002_ingestion_rejections.sql) has not been applied to the existing application database.** It creates the rejection table and constraints. Verify this schema before cutover. Fresh ORM schemas already include it. The planned cutover uses a fresh synthetic dataset and Kafka topic.
+**[Migration 002](../migrations/002_ingestion_rejections.sql) has not been applied to the existing application database.** It creates the rejection table and constraints. Verify this schema before cutover. Fresh ORM schemas already include it.
 
 ### Migration 001 (alert enrichment)
 
@@ -165,9 +165,6 @@ The fixture verifies container ownership by ID, generated name and label, checks
 
 An initial combined run crashed in asyncpg. Narrowing the fixture's module-cache patch to the synthetic configuration entry avoided reloading native dependencies between suites. The full rerun passed.
 
-## Outstanding work
+## Operational follow-up
 
-- Complete the controlled cutover after worker readiness and address the live consumer shutdown warning.
-- Add sanitized error logging that excludes raw payloads, patient details and credentials.
-- Allow ingestion to start independently of RAG and Ollama configuration and availability.
-- Implement independent enrichment workers with lease recovery, bounded retries and terminal failure handling.
+The live consumer's misleading shutdown warning remains unresolved. Error logging still needs sanitization to exclude raw payloads, patient details and credentials. See [project state](PROJECT_STATE.md) for current priorities.

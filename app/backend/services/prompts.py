@@ -107,4 +107,3 @@ Provide severity assessment: LOW, MODERATE, HIGH, or CRITICAL."""
     def get_context_summarization_prompt(context: str) -> str:
         """Format context summarization prompt."""
         return ClinicalPrompts.CONTEXT_SUMMARIZATION.format(context=context)
-

@@ -19,7 +19,7 @@ st.caption("Register patients and maintain their medical history")
 
 TODAY = datetime.date.today()
 MIN_DOB = datetime.date(1900, 1, 1)
-MAX_DOB = TODAY   # Cannot register a future DOB
+MAX_DOB = TODAY  # Cannot register a future DOB
 
 
 def get_patients() -> list:
@@ -32,13 +32,17 @@ def get_patients() -> list:
     return []
 
 
-tab1, tab2, tab3 = st.tabs(["➕ Register Patient", "🏥 Medical History", "👥 All Patients"])
+tab1, tab2, tab3 = st.tabs(
+    ["➕ Register Patient", "🏥 Medical History", "👥 All Patients"]
+)
 
 
 # ── Tab 1: Register Patient ───────────────────────────────────────────────────
 with tab1:
     st.subheader("Register New Patient")
-    st.markdown("*Patient ID is generated automatically. Basic demographics are stored separately from medical history for data safety.*")
+    st.markdown(
+        "*Patient ID is generated automatically. Basic demographics are stored separately from medical history for data safety.*"
+    )
 
     with st.form("register_patient_form"):
         col1, col2 = st.columns(2)
@@ -51,7 +55,9 @@ with tab1:
                 max_value=MAX_DOB,
             )
         with col2:
-            gender = st.selectbox("Gender", ["", "Male", "Female", "Non-binary", "Prefer not to say"])
+            gender = st.selectbox(
+                "Gender", ["", "Male", "Female", "Non-binary", "Prefer not to say"]
+            )
             phone = st.text_input("Contact Phone", placeholder="+1-555-0000")
         email = st.text_input("Contact Email", placeholder="patient@example.com")
 
@@ -72,8 +78,12 @@ with tab1:
                     r = requests.post(f"{BACKEND}/patients", json=payload, timeout=10)
                     if r.status_code == 201:
                         data = r.json()
-                        st.success(f"✅ Patient **{full_name}** registered successfully!")
-                        st.info(f"🪪 Auto-generated Patient ID: **`{data['id']}`** — save this for reference.")
+                        st.success(
+                            f"✅ Patient **{full_name}** registered successfully!"
+                        )
+                        st.info(
+                            f"🪪 Auto-generated Patient ID: **`{data['id']}`** — save this for reference."
+                        )
                         st.json(data)
                     else:
                         st.error(f"❌ Error: {r.status_code} — {r.text}")
@@ -84,7 +94,9 @@ with tab1:
 # ── Tab 2: Medical History ────────────────────────────────────────────────────
 with tab2:
     st.subheader("Add / Update Medical History")
-    st.markdown("*Medical history is stored in a separate table for patient data safety.*")
+    st.markdown(
+        "*Medical history is stored in a separate table for patient data safety.*"
+    )
 
     patients = get_patients()
     patient_options = {f"{p['full_name']} ({p['id']})": p["id"] for p in patients}
@@ -154,7 +166,9 @@ with tab2:
                         timeout=10,
                     )
                     if r.status_code in (200, 201):
-                        st.success(f"✅ Medical history saved for **{selected_label}**!")
+                        st.success(
+                            f"✅ Medical history saved for **{selected_label}**!"
+                        )
                     else:
                         st.error(f"❌ Error {r.status_code}: {r.text}")
                 except Exception as e:

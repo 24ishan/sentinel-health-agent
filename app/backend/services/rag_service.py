@@ -17,7 +17,7 @@ from app.utils.config import (
     DATABASE_URL,
     VECTOR_TABLE_NAME,
     MEDICAL_EMBEDDING_MODEL,
-    LLM_MODEL
+    LLM_MODEL,
 )
 from app import setup_logging
 from app.backend.services.prompts import ClinicalPrompts
@@ -38,7 +38,7 @@ OLLAMA_RETRY_CONFIG = RetryConfig(
     exponential_base=2.0,
     max_delay=30.0,
     jitter=True,
-    retriable_exceptions=(ConnectionError, TimeoutError, OSError, RuntimeError)
+    retriable_exceptions=(ConnectionError, TimeoutError, OSError, RuntimeError),
 )
 
 
@@ -107,9 +107,7 @@ class MedicalRAG:
             RuntimeError: If not initialized
         """
         if self.vector_store is None:
-            raise RuntimeError(
-                "Vector store not initialized. Call initialize() first."
-            )
+            raise RuntimeError("Vector store not initialized. Call initialize() first.")
         return self.vector_store
 
     @async_retry(OLLAMA_RETRY_CONFIG)
@@ -182,9 +180,7 @@ class MedicalRAG:
 
             if len(context) > CONTEXT_MAX_LENGTH:
                 context = context[:CONTEXT_MAX_LENGTH] + "..."
-                logger.warning(
-                    f"Context truncated to {CONTEXT_MAX_LENGTH} characters"
-                )
+                logger.warning(f"Context truncated to {CONTEXT_MAX_LENGTH} characters")
 
             logger.debug(
                 f"Retrieved {len(docs)} documents, "
@@ -228,9 +224,7 @@ class MedicalRAG:
                     self.embeddings.embed_query, "test"
                 )
                 results["embedding_model"] = len(test_embedding) > 0
-                logger.debug(
-                    f"✅ Embeddings OK ({time.time() - start_time:.2f}s)"
-                )
+                logger.debug(f"✅ Embeddings OK ({time.time() - start_time:.2f}s)")
             except Exception as e:
                 results["embedding_model"] = False
                 errors.append(f"Embeddings: {str(e)}")
@@ -243,9 +237,7 @@ class MedicalRAG:
                     await self.initialize()
                 store = await self._get_store()
                 results["vector_store"] = store is not None
-                logger.debug(
-                    f"✅ Vector store OK ({time.time() - start_time:.2f}s)"
-                )
+                logger.debug(f"✅ Vector store OK ({time.time() - start_time:.2f}s)")
             except Exception as e:
                 results["vector_store"] = False
                 errors.append(f"Vector store: {str(e)}")

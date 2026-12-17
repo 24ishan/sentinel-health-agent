@@ -1,7 +1,14 @@
-# AGENT Instructions
+# Sentinel Health Agent — Engineering instructions
 
+These are the canonical engineering rules for developers and AI assistants.
 
-# Sentinel Health Agent — Agent Instructions
+## Session startup
+
+1. Read this file and [project state](docs/PROJECT_STATE.md). Check the current branch and working tree with `git status --short --branch`.
+2. Use the current request to determine scope. Documentation provides context and never authorizes future work.
+3. Consult subsystem documentation as needed and inspect the relevant source before proposing changes. Avoid unrelated audits.
+
+Update project state when a milestone completes, deployment status changes, priorities shift or a new regression baseline is established. Routine sessions need no entry. Keep detailed contracts and verification commands in subsystem documentation.
 
 ## 1. Project Context
 

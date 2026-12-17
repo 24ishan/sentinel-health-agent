@@ -5,6 +5,7 @@ Consumes raw Kafka alert payloads, enriches them with patient context
 from the database and clinical guidelines from the RAG knowledge base,
 then persists the result as a ClinicalAlert record.
 """
+
 import asyncio
 
 from sqlalchemy import select
@@ -67,7 +68,9 @@ class ProcessAlerts:
             if patient:
                 defaults["patient_name"] = patient.full_name
                 defaults["gender"] = patient.gender or "Not specified"
-                defaults["dob"] = str(patient.date_of_birth) if patient.date_of_birth else "Unknown"
+                defaults["dob"] = (
+                    str(patient.date_of_birth) if patient.date_of_birth else "Unknown"
+                )
 
             result = await session.execute(
                 select(MedicalHistory).where(MedicalHistory.patient_id == patient_id)
@@ -117,7 +120,11 @@ class ProcessAlerts:
                 rag_agent = await self._get_rag_agent()
             except RuntimeError as e:
                 logger.error(f"RAG service unavailable: {e}")
-                return {"status": "failed", "reason": "rag_service_unavailable", "message": str(e)}
+                return {
+                    "status": "failed",
+                    "reason": "rag_service_unavailable",
+                    "message": str(e),
+                }
 
             async with self.AsyncSessionLocal() as session:
                 # Fetch patient context for enriched prompt
@@ -166,7 +173,9 @@ class ProcessAlerts:
                     return {"status": "success", "advice": advice, "saved": True}
 
                 except Exception as db_error:
-                    logger.error(f"Failed to save alert to DB: {db_error}", exc_info=True)
+                    logger.error(
+                        f"Failed to save alert to DB: {db_error}", exc_info=True
+                    )
                     return {
                         "status": "partial_success",
                         "advice": advice,

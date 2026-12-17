@@ -18,7 +18,12 @@ def enrichment_label(state: object) -> str:
 
 def advice_text(advice: object, state: object, *, advice_prefix: str = "") -> str:
     # Check the type before any truth test: pandas.NA has ambiguous truthiness.
-    if isinstance(advice, str) and advice.strip().casefold() not in {"", "none", "nan", "<na>"}:
+    if isinstance(advice, str) and advice.strip().casefold() not in {
+        "",
+        "none",
+        "nan",
+        "<na>",
+    }:
         return advice_prefix + advice
     return _FALLBACK.get(enrichment_label(state), "AI advice unavailable")
 
