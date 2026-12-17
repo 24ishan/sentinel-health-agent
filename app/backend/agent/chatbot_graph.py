@@ -22,6 +22,7 @@ MCP Tool Pattern:
 Usage:
     compiled_graph = ChatbotGraphBuilder(tools).build()
 """
+
 from typing import Annotated, List
 
 from langchain_core.messages import BaseMessage, SystemMessage
@@ -41,6 +42,7 @@ logger = setup_logging()
 # ---------------------------------------------------------------------------
 # Agent state — flows through every LangGraph node
 # ---------------------------------------------------------------------------
+
 
 class AgentState(TypedDict):
     """
@@ -87,6 +89,7 @@ If you are unsure, say so clearly and recommend consulting a physician."""
 # ---------------------------------------------------------------------------
 # Graph builder — use instead of the old build_chatbot_graph() free function
 # ---------------------------------------------------------------------------
+
 
 class ChatbotGraphBuilder:
     """

@@ -25,8 +25,12 @@ pytestmark = pytest.mark.skipif(
     reason="Set SENTINEL_TEST_PG17=1 to run disposable PostgreSQL tests",
 )
 IMAGE = "pgvector/pgvector:pg17"
-MIGRATION = (Path(__file__).resolve().parents[2] / "migrations/001_clinical_alert_enrichment.sql").read_text()
-EVENT_TIME = datetime(2025, 6, 2, 14, 5, 7, 123456, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+MIGRATION = (
+    Path(__file__).resolve().parents[2] / "migrations/001_clinical_alert_enrichment.sql"
+).read_text()
+EVENT_TIME = datetime(
+    2025, 6, 2, 14, 5, 7, 123456, tzinfo=timezone(timedelta(hours=5, minutes=30))
+)
 
 LEGACY = r"""
 CREATE TABLE public.clinical_alerts (
@@ -50,7 +54,12 @@ ORIGINAL = "id, patient_id, heart_rate, status, ai_advice, timestamp"
 
 def docker(*args, env=None):
     return subprocess.run(
-        ["docker", *args], env=env, check=True, capture_output=True, text=True, timeout=45
+        ["docker", *args],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=45,
     ).stdout.strip()
 
 
@@ -64,11 +73,21 @@ class TestServer:
     def connect(self, db):
         # No DSN, application settings, implicit host, or default database.
         conn = psycopg.connect(
-            host="127.0.0.1", hostaddr="127.0.0.1", port=self.port, user=self.user,
-            password=self.password, dbname=db, autocommit=True, connect_timeout=2,
-            sslmode="disable", options="-c statement_timeout=15000",
+            host="127.0.0.1",
+            hostaddr="127.0.0.1",
+            port=self.port,
+            user=self.user,
+            password=self.password,
+            dbname=db,
+            autocommit=True,
+            connect_timeout=2,
+            sslmode="disable",
+            options="-c statement_timeout=15000",
         )
-        if conn.execute("SELECT current_database(), current_user").fetchone() != (db, self.user):
+        if conn.execute("SELECT current_database(), current_user").fetchone() != (
+            db,
+            self.user,
+        ):
             conn.close()
             raise RuntimeError("Unexpected test server identity")
         return conn
@@ -81,8 +100,12 @@ class TestServer:
 
     def engine(self, db):
         url = URL.create(
-            "postgresql+asyncpg", username=self.user, password=self.password,
-            host="127.0.0.1", port=self.port, database=db,
+            "postgresql+asyncpg",
+            username=self.user,
+            password=self.password,
+            host="127.0.0.1",
+            port=self.port,
+            database=db,
         )
         return create_async_engine(
             url, connect_args={"timeout": 5, "command_timeout": 15, "ssl": False}
@@ -96,22 +119,46 @@ def server():
     label = "sentinel.alert-test=" + token
     user = "test_" + token
     password = secrets.token_hex(24)
-    query = ("ps", "-aq", "--no-trunc", "--filter", "label=" + label, "--filter", f"name=^/{name}$")
+    query = (
+        "ps",
+        "-aq",
+        "--no-trunc",
+        "--filter",
+        "label=" + label,
+        "--filter",
+        f"name=^/{name}$",
+    )
     cid = None
     try:
         # Pass the generated password by name, never in command arguments or output.
         cid = docker(
-            "run", "--detach", "--rm", "--pull=never", "--name", name, "--label", label,
-            "--tmpfs", "/var/lib/postgresql/data:rw,size=512m",
-            "--publish", "127.0.0.1::5432",
-            "--env", "POSTGRES_USER=" + user, "--env", "POSTGRES_DB=" + user,
-            "--env", "POSTGRES_PASSWORD", IMAGE,
+            "run",
+            "--detach",
+            "--rm",
+            "--pull=never",
+            "--name",
+            name,
+            "--label",
+            label,
+            "--tmpfs",
+            "/var/lib/postgresql/data:rw,size=512m",
+            "--publish",
+            "127.0.0.1::5432",
+            "--env",
+            "POSTGRES_USER=" + user,
+            "--env",
+            "POSTGRES_DB=" + user,
+            "--env",
+            "POSTGRES_PASSWORD",
+            IMAGE,
             env={**os.environ, "POSTGRES_PASSWORD": password},
         )
         if docker(*query) != cid or not cid:
             raise RuntimeError("Disposable container ownership mismatch")
         mounts = json.loads(docker("inspect", "--format", "{{json .Mounts}}", cid))
-        tmpfs = json.loads(docker("inspect", "--format", "{{json .HostConfig.Tmpfs}}", cid))
+        tmpfs = json.loads(
+            docker("inspect", "--format", "{{json .HostConfig.Tmpfs}}", cid)
+        )
         data = "/var/lib/postgresql/data"
         if tmpfs != {data: "rw,size=512m"} or any(
             mount["Type"] != "tmpfs" or mount["Destination"] != data for mount in mounts
@@ -127,11 +174,16 @@ def server():
             try:
                 with pg.connect(user) as conn:
                     assert conn.info.server_version // 10000 == 17
-                    print("Disposable PostgreSQL", conn.execute("SHOW server_version").fetchone()[0])
+                    print(
+                        "Disposable PostgreSQL",
+                        conn.execute("SHOW server_version").fetchone()[0],
+                    )
                 break
             except psycopg.OperationalError:
                 if time.monotonic() >= deadline:
-                    pytest.fail("Disposable PostgreSQL was not ready within the deadline")
+                    pytest.fail(
+                        "Disposable PostgreSQL was not ready within the deadline"
+                    )
                 time.sleep(0.3)
         yield pg
     finally:
@@ -201,7 +253,9 @@ def test_preserves_every_legacy_value(server):
         before = conn.execute("SELECT * FROM clinical_alerts ORDER BY id").fetchall()
         old_schema = schema(conn)
         conn.execute(MIGRATION)
-        rows = conn.execute(f"SELECT {ORIGINAL} FROM clinical_alerts ORDER BY id").fetchall()
+        rows = conn.execute(
+            f"SELECT {ORIGINAL} FROM clinical_alerts ORDER BY id"
+        ).fetchall()
         assert rows == before
         for old, new in zip(old_schema, schema(conn), strict=True):
             assert old.items() <= new.items()
@@ -210,7 +264,9 @@ def test_preserves_every_legacy_value(server):
                    next_retry_at, lease_expires_at, lease_token, last_error_code, enriched_at
             FROM clinical_alerts
         """).fetchall()
-        assert defaults == [(None, None, "LEGACY", 0, None, None, None, None, None)] * len(before)
+        assert defaults == [
+            (None, None, "LEGACY", 0, None, None, None, None, None)
+        ] * len(before)
 
 
 def test_multiple_legacy_inserts(connection):
@@ -222,10 +278,16 @@ def test_multiple_legacy_inserts(connection):
 
 
 def insert_event(conn, state, **fields):
-    values = dict(event_id=uuid4(), event_timestamp=EVENT_TIME, status="CRITICAL",
-                  enrichment_status=state)
+    values = dict(
+        event_id=uuid4(),
+        event_timestamp=EVENT_TIME,
+        status="CRITICAL",
+        enrichment_status=state,
+    )
     values.update(fields)
-    statement = sql.SQL("INSERT INTO clinical_alerts ({}) VALUES ({}) RETURNING id").format(
+    statement = sql.SQL(
+        "INSERT INTO clinical_alerts ({}) VALUES ({}) RETURNING id"
+    ).format(
         sql.SQL(", ").join(map(sql.Identifier, values)),
         sql.SQL(", ").join(sql.Placeholder() for _ in values),
     )
@@ -235,30 +297,41 @@ def insert_event(conn, state, **fields):
 def test_unique_event(connection):
     event = uuid4()
     insert_event(connection, "PENDING", event_id=event)
-    with pytest.raises(psycopg.errors.UniqueViolation) as error, connection.transaction():
+    with (
+        pytest.raises(psycopg.errors.UniqueViolation) as error,
+        connection.transaction(),
+    ):
         insert_event(connection, "PENDING", event_id=event)
     assert error.value.diag.constraint_name == "uq_clinical_alerts_event_id"
 
 
-@pytest.mark.parametrize(("state", "fields", "constraint"), [
-    ("PENDING", {"event_id": None}, "event_identity"),
-    ("PENDING", {"event_timestamp": None}, "event_identity"),
-    ("INVALID", {}, "enrichment_status"),
-    ("PENDING", {"enrichment_attempts": -1}, "enrichment_attempts"),
-    ("PROCESSING", {"lease_expires_at": EVENT_TIME}, "lease"),
-    ("PROCESSING", {"lease_token": uuid4()}, "lease"),
-    ("PROCESSING", {}, "lease"),
-    ("PENDING", {"lease_token": uuid4()}, "lease"),
-    ("FAILED", {"lease_expires_at": EVENT_TIME}, "lease"),
-    ("LEGACY", {"lease_token": uuid4(), "lease_expires_at": EVENT_TIME}, "lease"),
-    ("RETRY_PENDING", {}, "retry_schedule"),
-    ("PENDING", {"next_retry_at": EVENT_TIME}, "retry_schedule"),
-    ("COMPLETED", {"ai_advice": "sample"}, "completed"),
-    *(("COMPLETED", {"enriched_at": EVENT_TIME, "ai_advice": advice}, "completed")
-      for advice in (None, "", "   ", "\t\n", " \r\n\t ")),
-])
+@pytest.mark.parametrize(
+    ("state", "fields", "constraint"),
+    [
+        ("PENDING", {"event_id": None}, "event_identity"),
+        ("PENDING", {"event_timestamp": None}, "event_identity"),
+        ("INVALID", {}, "enrichment_status"),
+        ("PENDING", {"enrichment_attempts": -1}, "enrichment_attempts"),
+        ("PROCESSING", {"lease_expires_at": EVENT_TIME}, "lease"),
+        ("PROCESSING", {"lease_token": uuid4()}, "lease"),
+        ("PROCESSING", {}, "lease"),
+        ("PENDING", {"lease_token": uuid4()}, "lease"),
+        ("FAILED", {"lease_expires_at": EVENT_TIME}, "lease"),
+        ("LEGACY", {"lease_token": uuid4(), "lease_expires_at": EVENT_TIME}, "lease"),
+        ("RETRY_PENDING", {}, "retry_schedule"),
+        ("PENDING", {"next_retry_at": EVENT_TIME}, "retry_schedule"),
+        ("COMPLETED", {"ai_advice": "sample"}, "completed"),
+        *(
+            ("COMPLETED", {"enriched_at": EVENT_TIME, "ai_advice": advice}, "completed")
+            for advice in (None, "", "   ", "\t\n", " \r\n\t ")
+        ),
+    ],
+)
 def test_invalid_rows(connection, state, fields, constraint):
-    with pytest.raises(psycopg.errors.CheckViolation) as error, connection.transaction():
+    with (
+        pytest.raises(psycopg.errors.CheckViolation) as error,
+        connection.transaction(),
+    ):
         insert_event(connection, state, **fields)
     assert error.value.diag.constraint_name == "ck_clinical_alerts_" + constraint
 
@@ -267,29 +340,45 @@ def test_workflow_updates(connection):
     key = insert_event(connection, "PENDING")
     for state in ("RETRY_PENDING", "COMPLETED"):
         token = uuid4()
-        lease = connection.execute("""
+        lease = connection.execute(
+            """
             UPDATE clinical_alerts SET enrichment_status='PROCESSING', next_retry_at=NULL,
                 lease_token=%s, lease_expires_at=%s, enrichment_attempts=enrichment_attempts+1
             WHERE id=%s RETURNING lease_token, lease_expires_at
-        """, (token, EVENT_TIME, key)).fetchone()
+        """,
+            (token, EVENT_TIME, key),
+        ).fetchone()
         assert lease == (token, EVENT_TIME)
         retry = state == "RETRY_PENDING"
-        row = connection.execute("""
+        row = connection.execute(
+            """
             UPDATE clinical_alerts SET enrichment_status=%s, lease_token=NULL, lease_expires_at=NULL,
                 next_retry_at=%s, ai_advice=%s, enriched_at=%s
             WHERE id=%s RETURNING status, enrichment_status, enrichment_attempts
-        """, (state, EVENT_TIME if retry else None, None if retry else "sample",
-              None if retry else EVENT_TIME, key)).fetchone()
+        """,
+            (
+                state,
+                EVENT_TIME if retry else None,
+                None if retry else "sample",
+                None if retry else EVENT_TIME,
+                key,
+            ),
+        ).fetchone()
         assert row == ("CRITICAL", state, 1 if retry else 2)
 
 
 def test_failed_preserves_severity(connection):
-    key = insert_event(connection, "PROCESSING", lease_token=uuid4(), lease_expires_at=EVENT_TIME)
-    row = connection.execute("""
+    key = insert_event(
+        connection, "PROCESSING", lease_token=uuid4(), lease_expires_at=EVENT_TIME
+    )
+    row = connection.execute(
+        """
         UPDATE clinical_alerts SET enrichment_status='FAILED', lease_token=NULL,
             lease_expires_at=NULL, last_error_code='TEST_FAILURE'
         WHERE id=%s RETURNING status, enrichment_status, ai_advice
-    """, (key,)).fetchone()
+    """,
+        (key,),
+    ).fetchone()
     assert row == ("CRITICAL", "FAILED", None)
 
 
@@ -299,7 +388,10 @@ def test_old_writer_commit_and_timestamp(server, migrated, models):
         try:
             async with AsyncSession(engine, expire_on_commit=False) as session:
                 row = models.ClinicalAlert(
-                    patient_id="synthetic-old", heart_rate=115, status="WARNING", ai_advice="sample"
+                    patient_id="synthetic-old",
+                    heart_rate=115,
+                    status="WARNING",
+                    ai_advice="sample",
                 )
                 session.add(row)
                 await session.commit()
@@ -307,7 +399,10 @@ def test_old_writer_commit_and_timestamp(server, migrated, models):
                 key = row.id
             async with AsyncSession(engine) as session:
                 saved = await session.get(models.ClinicalAlert, key)
-                assert saved.enrichment_status == "LEGACY" and saved.enrichment_attempts == 0
+                assert (
+                    saved.enrichment_status == "LEGACY"
+                    and saved.enrichment_attempts == 0
+                )
                 assert saved.event_id is saved.event_timestamp is None
                 assert saved.ai_advice == "sample"
                 # The legacy table stores wall time. Check the actual driver result,
@@ -328,8 +423,12 @@ def test_pending_orm_round_trip(server, migrated, models):
         try:
             async with AsyncSession(engine, expire_on_commit=False) as session:
                 row = models.ClinicalAlert(
-                    patient_id="synthetic-new", heart_rate=125, status="CRITICAL",
-                    event_id=event, event_timestamp=EVENT_TIME, enrichment_status="PENDING",
+                    patient_id="synthetic-new",
+                    heart_rate=125,
+                    status="CRITICAL",
+                    event_id=event,
+                    event_timestamp=EVENT_TIME,
+                    enrichment_status="PENDING",
                     ai_advice=None,
                 )
                 session.add(row)
@@ -365,8 +464,15 @@ def test_fresh_matches_migrated_workflow(server, migrated, models):
 
     workflow = set(columns) - set(ORIGINAL.split(", "))
     assert workflow == {
-        "event_id", "event_timestamp", "enrichment_status", "enrichment_attempts",
-        "next_retry_at", "lease_expires_at", "lease_token", "last_error_code", "enriched_at",
+        "event_id",
+        "event_timestamp",
+        "enrichment_status",
+        "enrichment_attempts",
+        "next_retry_at",
+        "lease_expires_at",
+        "lease_token",
+        "last_error_code",
+        "enriched_at",
     }
     assert set(columns) == set(new_columns)
     for name in workflow:
@@ -374,45 +480,71 @@ def test_fresh_matches_migrated_workflow(server, migrated, models):
     assert columns["enrichment_status"][2:] == ("NO", "'LEGACY'::character varying")
     assert columns["enrichment_attempts"][2:] == ("NO", "0")
     assert set(constraints) == {
-        "clinical_alerts_pkey", "uq_clinical_alerts_event_id",
-        "ck_clinical_alerts_enrichment_status", "ck_clinical_alerts_event_identity",
-        "ck_clinical_alerts_enrichment_attempts", "ck_clinical_alerts_lease",
-        "ck_clinical_alerts_retry_schedule", "ck_clinical_alerts_completed",
+        "clinical_alerts_pkey",
+        "uq_clinical_alerts_event_id",
+        "ck_clinical_alerts_enrichment_status",
+        "ck_clinical_alerts_event_identity",
+        "ck_clinical_alerts_enrichment_attempts",
+        "ck_clinical_alerts_lease",
+        "ck_clinical_alerts_retry_schedule",
+        "ck_clinical_alerts_completed",
     }
     assert constraints.items() <= new_constraints.items()
     assert indexes == new_indexes
     assert set(indexes) == {
-        "clinical_alerts_pkey", "ix_clinical_alerts_id", "uq_clinical_alerts_event_id",
-        "ix_clinical_alerts_pending", "ix_clinical_alerts_retry_due",
+        "clinical_alerts_pkey",
+        "ix_clinical_alerts_id",
+        "uq_clinical_alerts_event_id",
+        "ix_clinical_alerts_pending",
+        "ix_clinical_alerts_retry_due",
         "ix_clinical_alerts_expired_lease",
     }
-    for suffix, state in (("pending", "PENDING"), ("retry_due", "RETRY_PENDING"),
-                          ("expired_lease", "PROCESSING")):
+    for suffix, state in (
+        ("pending", "PENDING"),
+        ("retry_due", "RETRY_PENDING"),
+        ("expired_lease", "PROCESSING"),
+    ):
         definition = indexes["ix_clinical_alerts_" + suffix]
         assert " WHERE " in definition and f"'{state}'" in definition
     # Preserve the three known baseline differences, independently of the queue.
     assert columns["timestamp"][0] == "timestamp without time zone"
     assert new_columns["timestamp"][0] == "timestamp with time zone"
     assert set(new_constraints) - set(constraints) == {
-        "clinical_alerts_patient_id_fkey", "clinical_alerts_status_check",
+        "clinical_alerts_patient_id_fkey",
+        "clinical_alerts_status_check",
     }
 
 
 def snapshot(conn):
-    return schema(conn), conn.execute("SELECT * FROM clinical_alerts ORDER BY id").fetchall()
+    return schema(conn), conn.execute(
+        "SELECT * FROM clinical_alerts ORDER BY id"
+    ).fetchall()
 
 
-@pytest.mark.parametrize(("setup", "expected", "message"), [
-    ("ALTER TABLE clinical_alerts ALTER COLUMN heart_rate TYPE bigint",
-     psycopg.errors.RaiseException, "Unexpected clinical_alerts baseline"),
-    ("ALTER TABLE clinical_alerts DROP CONSTRAINT clinical_alerts_pkey",
-     psycopg.errors.RaiseException, "Unexpected clinical_alerts baseline"),
-    (MIGRATION, psycopg.errors.DuplicateColumn, "event_id"),
-    # Occupy the last index name. The ALTER and first two indexes must succeed
-    # before PostgreSQL encounters this conflict, and none may survive rollback.
-    ("CREATE INDEX ix_clinical_alerts_expired_lease ON clinical_alerts (heart_rate)",
-     psycopg.errors.DuplicateTable, "ix_clinical_alerts_expired_lease"),
-], ids=["incompatible-type", "missing-pk", "repeat", "late-index-conflict"])
+@pytest.mark.parametrize(
+    ("setup", "expected", "message"),
+    [
+        (
+            "ALTER TABLE clinical_alerts ALTER COLUMN heart_rate TYPE bigint",
+            psycopg.errors.RaiseException,
+            "Unexpected clinical_alerts baseline",
+        ),
+        (
+            "ALTER TABLE clinical_alerts DROP CONSTRAINT clinical_alerts_pkey",
+            psycopg.errors.RaiseException,
+            "Unexpected clinical_alerts baseline",
+        ),
+        (MIGRATION, psycopg.errors.DuplicateColumn, "event_id"),
+        # Occupy the last index name. The ALTER and first two indexes must succeed
+        # before PostgreSQL encounters this conflict, and none may survive rollback.
+        (
+            "CREATE INDEX ix_clinical_alerts_expired_lease ON clinical_alerts (heart_rate)",
+            psycopg.errors.DuplicateTable,
+            "ix_clinical_alerts_expired_lease",
+        ),
+    ],
+    ids=["incompatible-type", "missing-pk", "repeat", "late-index-conflict"],
+)
 def test_failed_migration_rolls_back(server, setup, expected, message):
     db = server.new_database()
     with server.connect(db) as conn:
@@ -422,7 +554,10 @@ def test_failed_migration_rolls_back(server, setup, expected, message):
         with pytest.raises(expected, match=message) as error:
             conn.execute(MIGRATION)
         if expected is psycopg.errors.DuplicateTable:
-            assert "CREATE INDEX ix_clinical_alerts_expired_lease" in error.value.diag.context
+            assert (
+                "CREATE INDEX ix_clinical_alerts_expired_lease"
+                in error.value.diag.context
+            )
         assert conn.info.transaction_status == psycopg.pq.TransactionStatus.INERROR
         conn.execute("ROLLBACK")
     with server.connect(db) as observer:

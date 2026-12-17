@@ -5,6 +5,7 @@ Endpoints that are not patient-CRUD or chatbot-specific live here.
 All routes are registered on `router`; `main.py` mounts it via
 `app.include_router(core_router.router)`.
 """
+
 import os
 import shutil
 import uuid
@@ -29,6 +30,7 @@ router = APIRouter(tags=["Core"])
 # Helper — runs in a FastAPI background task after a PDF upload
 # ---------------------------------------------------------------------------
 
+
 async def _run_indexing(file_path: str) -> None:
     """
     Index a PDF file into the vector store, then clean up the temp file.
@@ -40,10 +42,14 @@ async def _run_indexing(file_path: str) -> None:
         file_path: Absolute or relative path to the temporary PDF file.
     """
     try:
-        rag_manager = await PostgresRAGManager.create(engine, VECTOR_TABLE_NAME, OLLAMA_HOST)
+        rag_manager = await PostgresRAGManager.create(
+            engine, VECTOR_TABLE_NAME, OLLAMA_HOST
+        )
         await rag_manager.index_file(file_path)
     except Exception as exc:
-        logger.error(f"Background indexing failed for {file_path}: {exc}", exc_info=True)
+        logger.error(
+            f"Background indexing failed for {file_path}: {exc}", exc_info=True
+        )
     finally:
         if os.path.exists(file_path):
             os.remove(file_path)
@@ -52,6 +58,7 @@ async def _run_indexing(file_path: str) -> None:
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+
 
 @router.get("/")
 async def status():

@@ -12,9 +12,15 @@ from langchain_postgres import PGEngine
 @pytest.fixture(scope="module")
 def rag_class():
     config = SimpleNamespace(
-        DATABASE_URL="", VECTOR_TABLE_NAME="test", MEDICAL_EMBEDDING_MODEL="test", LLM_MODEL="test"
+        DATABASE_URL="",
+        VECTOR_TABLE_NAME="test",
+        MEDICAL_EMBEDDING_MODEL="test",
+        LLM_MODEL="test",
     )
-    with patch("dotenv.load_dotenv"), patch.dict(sys.modules, {"app.utils.config": config}):
+    with (
+        patch("dotenv.load_dotenv"),
+        patch.dict(sys.modules, {"app.utils.config": config}),
+    ):
         from app.backend.services.rag_service import MedicalRAG
 
         yield MedicalRAG

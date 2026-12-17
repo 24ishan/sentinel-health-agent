@@ -32,7 +32,11 @@ def send_message(patient_id: str, message: str, session_id: str) -> dict:
     try:
         r = requests.post(
             f"{BACKEND}/chat",
-            json={"patient_id": patient_id, "message": message, "session_id": session_id},
+            json={
+                "patient_id": patient_id,
+                "message": message,
+                "session_id": session_id,
+            },
             timeout=120,
         )
         if r.status_code == 200:
@@ -68,7 +72,9 @@ with st.sidebar:
         st.warning("No patients registered. Go to Patient Onboarding first.")
         st.stop()
 
-    selected_label = st.selectbox("Patient you're consulting about:", list(patient_options.keys()))
+    selected_label = st.selectbox(
+        "Patient you're consulting about:", list(patient_options.keys())
+    )
     selected_id = patient_options[selected_label]
 
     # Reset conversation when patient changes
@@ -118,7 +124,9 @@ if prompt:
     # Call backend and show response
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
-            response = send_message(selected_id, prompt, st.session_state.chat_session_id)
+            response = send_message(
+                selected_id, prompt, st.session_state.chat_session_id
+            )
 
         reply = response.get("reply", "Sorry, I could not process that.")
         tools_used = response.get("tools_used")
@@ -131,8 +139,10 @@ if prompt:
                     st.markdown(f"- `{tool}`")
 
     # Save to history
-    st.session_state.chat_messages.append({
-        "role": "assistant",
-        "content": reply,
-        "tools_used": tools_used,
-    })
+    st.session_state.chat_messages.append(
+        {
+            "role": "assistant",
+            "content": reply,
+            "tools_used": tools_used,
+        }
+    )

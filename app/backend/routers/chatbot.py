@@ -13,6 +13,7 @@ Each POST /chat call:
 DELETE /chat/{session_id} clears the in-memory conversation history.
 GET    /chat/sessions     lists active session IDs.
 """
+
 from fastapi import APIRouter, HTTPException, Request
 from langchain_core.messages import HumanMessage
 
@@ -94,7 +95,11 @@ async def nurse_chat(payload: ChatRequest, request: Request):
             # Collect unique tool names called during this turn
             for msg in result["messages"]:
                 for tc in getattr(msg, "tool_calls", []):
-                    name = tc.get("name") if isinstance(tc, dict) else getattr(tc, "name", None)
+                    name = (
+                        tc.get("name")
+                        if isinstance(tc, dict)
+                        else getattr(tc, "name", None)
+                    )
                     if name and name not in tools_used:
                         tools_used.append(name)
 
@@ -111,7 +116,9 @@ async def nurse_chat(payload: ChatRequest, request: Request):
             )
 
     except Exception as exc:
-        logger.error(f"Chat error for session {payload.session_id}: {exc}", exc_info=True)
+        logger.error(
+            f"Chat error for session {payload.session_id}: {exc}", exc_info=True
+        )
         raise HTTPException(status_code=500, detail=f"Chat processing failed: {exc}")
 
 

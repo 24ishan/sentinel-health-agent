@@ -35,7 +35,9 @@ async def init_db():
         print("   • medical_history")
         print("   • clinical_alerts")
         print()
-        print("ℹ️  Note: 'medical_knowledge' (pgvector embeddings table) is NOT created here.")
+        print(
+            "ℹ️  Note: 'medical_knowledge' (pgvector embeddings table) is NOT created here."
+        )
         print("   It is created automatically by the RAG service (PostgresRAGManager)")
         print("   on the first startup of the FastAPI backend via langchain-postgres.")
 

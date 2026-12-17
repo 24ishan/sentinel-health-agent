@@ -11,8 +11,19 @@ Tables:
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    UUID, BigInteger, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer,
-    String, Text, UniqueConstraint, text,
+    UUID,
+    BigInteger,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, relationship
 
@@ -30,6 +41,7 @@ def _utcnow() -> datetime:
 
 class Base(DeclarativeBase):
     """Base class for all ORM models (SQLAlchemy 2.x style)."""
+
     pass
 
 
@@ -38,7 +50,7 @@ class Patient(Base):
 
     __tablename__ = POSTGRES_PATIENTS_TABLE
 
-    id = Column(String, primary_key=True, index=True)           # e.g. "PAT-3F2A1B4C"
+    id = Column(String, primary_key=True, index=True)  # e.g. "PAT-3F2A1B4C"
     full_name = Column(String(200), nullable=False)
     date_of_birth = Column(Date, nullable=True)
     gender = Column(String(20), nullable=True)
@@ -48,7 +60,9 @@ class Patient(Base):
     updated_at = Column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
     # One-to-one with MedicalHistory; one-to-many with ClinicalAlert
-    medical_history = relationship("MedicalHistory", back_populates="patient", uselist=False)
+    medical_history = relationship(
+        "MedicalHistory", back_populates="patient", uselist=False
+    )
     alerts = relationship("ClinicalAlert", back_populates="patient")
 
 
@@ -106,21 +120,28 @@ class ClinicalAlert(Base):
             name="ck_clinical_alerts_completed",
         ),
         Index(
-            "ix_clinical_alerts_pending", "id",
+            "ix_clinical_alerts_pending",
+            "id",
             postgresql_where=text("enrichment_status = 'PENDING'"),
         ),
         Index(
-            "ix_clinical_alerts_retry_due", "next_retry_at", "id",
+            "ix_clinical_alerts_retry_due",
+            "next_retry_at",
+            "id",
             postgresql_where=text("enrichment_status = 'RETRY_PENDING'"),
         ),
         Index(
-            "ix_clinical_alerts_expired_lease", "lease_expires_at", "id",
+            "ix_clinical_alerts_expired_lease",
+            "lease_expires_at",
+            "id",
             postgresql_where=text("enrichment_status = 'PROCESSING'"),
         ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
-    patient_id = Column(String, ForeignKey(f"{POSTGRES_PATIENTS_TABLE}.id"), nullable=True)
+    patient_id = Column(
+        String, ForeignKey(f"{POSTGRES_PATIENTS_TABLE}.id"), nullable=True
+    )
     heart_rate = Column(Integer)
     status = Column(String)
     ai_advice = Column(Text)
@@ -146,14 +167,18 @@ class IngestionRejection(Base):
     __tablename__ = "ingestion_rejections"
     __table_args__ = (
         UniqueConstraint(
-            "source_topic", "source_partition", "source_offset",
+            "source_topic",
+            "source_partition",
+            "source_offset",
             name="uq_ingestion_rejections_source",
         ),
         CheckConstraint(
             "source_topic ~ '^[A-Za-z0-9._-]+$' AND source_topic NOT IN ('.', '..')",
             name="ck_ingestion_rejections_topic",
         ),
-        CheckConstraint("source_partition >= 0", name="ck_ingestion_rejections_partition"),
+        CheckConstraint(
+            "source_partition >= 0", name="ck_ingestion_rejections_partition"
+        ),
         CheckConstraint("source_offset >= 0", name="ck_ingestion_rejections_offset"),
         CheckConstraint(
             "error_code IN ('MALFORMED_JSON', 'INVALID_ENCODING', 'INVALID_EVENT', "
@@ -172,4 +197,6 @@ class IngestionRejection(Base):
     event_id = Column(UUID(as_uuid=True), nullable=True)
     error_code = Column(String(32), nullable=False)
     payload_sha256 = Column(String(64), nullable=False)
-    rejected_at = Column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    rejected_at = Column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )

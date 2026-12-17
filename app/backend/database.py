@@ -5,6 +5,7 @@ All other modules that need a DB session should import
 `engine` or `AsyncSessionLocal` from here rather than
 creating their own engine instances.
 """
+
 import os
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -67,4 +68,3 @@ def validate_env_vars() -> None:
     if not DATABASE_URL or "None" in DATABASE_URL:
         raise RuntimeError("DATABASE_URL is not properly configured")
     logger.info("✅ All environment variables validated")
-

@@ -3,6 +3,7 @@ Kafka consumer service — polls vitals_stream and processes clinical alerts.
 Encapsulates the blocking Kafka poll loop, retry logic, and graceful
 shutdown into a single class used by the FastAPI lifespan.
 """
+
 import asyncio
 import json
 from typing import Optional
@@ -22,19 +23,25 @@ from app.backend.constants import (
 )
 from app.backend.services.process_alerts import ProcessAlerts
 from app.utils.config import KAFKA_BOOTSTRAP_SERVERS, KAFKA_CONSUMER_TOPIC
+
 logger = setup_logging()
+
+
 class KafkaConsumerService:
     """Manages the Kafka consumer lifecycle and alert-processing loop."""
+
     def __init__(self, process_alerts: ProcessAlerts) -> None:
         self._process_alerts = process_alerts
         self._consumer: Optional[KafkaConsumer] = None
         self._task: Optional[asyncio.Task] = None
         self._messages_processed: int = 0
+
     # ── Public API ────────────────────────────────────────────────────────
     async def start(self) -> None:
         """Spawn the background Kafka polling task."""
         self._task = asyncio.create_task(self._consume_loop())
         logger.info("✅ Kafka consumer task created")
+
     async def stop(self) -> None:
         """Cancel the polling task and close the consumer gracefully."""
         if self._task:
@@ -43,12 +50,15 @@ class KafkaConsumerService:
                 await asyncio.wait_for(self._task, timeout=10)
             except (asyncio.CancelledError, asyncio.TimeoutError):
                 logger.warning("⚠️  Kafka consumer shutdown timeout exceeded")
+
     @property
     def is_connected(self) -> bool:
         return self._consumer is not None
+
     @property
     def is_running(self) -> bool:
         return self._task is not None and not self._task.done()
+
     # ── Internal loop ─────────────────────────────────────────────────────
     async def _consume_loop(self) -> None:
         """Connect to Kafka with retries and poll for alert messages."""
@@ -66,7 +76,9 @@ class KafkaConsumerService:
                     reconnect_backoff_max_ms=KAFKA_RECONNECT_BACKOFF_MAX_MS,
                 )
                 retry_count = 0
-                logger.info(f"📡 Kafka connected, monitoring topic: {KAFKA_CONSUMER_TOPIC}")
+                logger.info(
+                    f"📡 Kafka connected, monitoring topic: {KAFKA_CONSUMER_TOPIC}"
+                )
                 while True:
                     await self._poll_once()
             except asyncio.CancelledError:
@@ -90,6 +102,7 @@ class KafkaConsumerService:
                     )
             finally:
                 self._close_consumer()
+
     async def _poll_once(self) -> None:
         """Single poll iteration — process any CRITICAL/WARNING messages."""
         try:
@@ -108,6 +121,7 @@ class KafkaConsumerService:
         except Exception as exc:
             logger.error(f"❌ Error polling Kafka: {exc}", exc_info=True)
             await asyncio.sleep(1)
+
     async def _handle_record(self, data: dict) -> None:
         """Route a single Kafka record to the alert processor."""
         try:
@@ -116,11 +130,10 @@ class KafkaConsumerService:
                     data, data.get("heart_rate")
                 )
                 self._messages_processed += 1
-                logger.debug(
-                    f"✅ Processed {self._messages_processed} critical alerts"
-                )
+                logger.debug(f"✅ Processed {self._messages_processed} critical alerts")
         except Exception as exc:
             logger.error(f"❌ Error processing message: {exc}", exc_info=True)
+
     def _close_consumer(self) -> None:
         """Safely close the underlying KafkaConsumer."""
         if self._consumer:
