@@ -96,3 +96,10 @@ The project owner is an experienced Python/backend engineer returning to softwar
 - Prefer incremental, understandable changes over large automated modifications.
 - Do not silently perform multiple unrelated tasks.
 - Keep the user informed and let them review significant changes.
+
+## 9. Context and Reporting Efficiency
+
+- Reuse established repository context and inspect only relevant files. Avoid redundant repository-wide audits.
+- Keep progress updates and reports concise. Cover significant changes, tests, risks, deviations and Git status.
+- Avoid reproducing entire files unless requested.
+- Never sacrifice correctness, necessary investigation, testing or security for token efficiency.
