@@ -13,6 +13,28 @@ An AI-powered, real-time clinical alert monitoring system. Consumes patient vita
 - [Alert persistence, migrations and delivery guarantees](docs/alert-persistence-foundation.md)
 - [Regression commands and opt-in integration tests](docs/alert-persistence-foundation.md#phase-91c-verification)
 
+### Repository Codex skills
+
+**Verified in PyCharm — explicit file-based execution.** Ask Codex to read and follow the skill file using its path from the repository root. Use one prompt per task.
+
+```text
+Read and follow .agents/skills/sentinel-review/SKILL.md. Review the staged diff for regressions and missing tests.
+Read and follow .agents/skills/sentinel-verify/SKILL.md. Verify the current changes.
+Read and follow .agents/skills/sentinel-prepare-pr/SKILL.md. Prepare a checkpoint and a PR draft against main.
+```
+
+**Optional native invocation.** Codex interfaces that discover these skills can use the prompts below. The current PyCharm integration does not discover them, so native invocation remains unverified there.
+
+```text
+$sentinel-review Review the staged diff for regressions and missing tests.
+$sentinel-verify Check the current changes using focused local tests.
+$sentinel-prepare-pr Prepare a checkpoint and a PR draft against main.
+```
+
+[Review](.agents/skills/sentinel-review/SKILL.md) is read-only.
+[Verification](.agents/skills/sentinel-verify/SKILL.md) requires separate approval for disposable integration tests.
+[Preparation](.agents/skills/sentinel-prepare-pr/SKILL.md) also accepts checkpoint-only or PR-only requests and proposes changes without staging or publishing them.
+
 ### CI and local verification
 
 The [CI workflow](.github/workflows/ci.yml) defines two checks for pull requests targeting `main` (including drafts) and pushes to `main`. **Ruff** checks lint and formatting. **Unit tests** checks dependencies and runs only `tests/unit`. Neither job requires application credentials or running services.

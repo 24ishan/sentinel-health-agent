@@ -4,7 +4,14 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**W3.4 — GitHub Actions CI implemented locally.** The [workflow](../.github/workflows/ci.yml) defines Ruff and unit checks for pull requests targeting `main` and pushes to `main`. **Hosted validation is pending.**
+**Next application milestone — Phase 9.1D, durable AI enrichment workers.**
+
+**AI-assisted development workflow — W1 through W4 complete.**
+
+- **W1** established shared repository context and engineering instructions.
+- **W2** established Git and agent coordination.
+- **W3** added automated quality gates. Hosted [CI](../.github/workflows/ci.yml) run #1 succeeded at `fe4ed81`. Hosted verification of the uncommitted W4 changes is pending.
+- **W4** added three [repository skills](../README.md#repository-codex-skills). All three passed explicit file-based procedural validation in PyCharm. Native discovery remained unavailable after restart. The cause is unknown.
 
 W3.2 verified a clean Python 3.11 installation, `pip check` and 221 passing unit tests locally. After formatting in W3.3, all 54 Python files passed Ruff lint and format checks and all 221 unit tests passed again. See [local verification](../README.md#ci-and-local-verification). Workflow changes do not authorize deployment, database changes or consumer activation.
 
