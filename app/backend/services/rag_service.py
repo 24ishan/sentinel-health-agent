@@ -94,7 +94,7 @@ class MedicalRAG:
             self.is_initialized = True
             logger.info("✅ RAG vector store initialized successfully")
         except Exception as e:
-            logger.error(f"Failed to initialize vector store: {e}", exc_info=True)
+            logger.error("Failed to initialize vector store")
             raise RuntimeError("Vector store initialization failed") from e
 
     async def _get_store(self) -> PGVectorStore:
