@@ -4,7 +4,7 @@
 
 Sentinel currently retrieves clinical context and generates advice before committing a warning or critical alert. If retrieval or inference fails, the reading can go unrecorded. FastAPI also initializes retrieval-augmented generation (RAG) before starting the Kafka consumer, so an initialization failure can prevent ingestion.
 
-The foundation gives each reading a stable identity and prepares PostgreSQL to track enrichment on the alert row. **The current writer still waits for enrichment before saving.**
+The durable alternative stores each abnormal event before enrichment. The independent worker uses that same row for its lease, attempt count, retry schedule and final advice. **Both the durable coordinator and the worker remain inactive in the existing application.** Switching consumers is a separate Phase 9.1E decision.
 
 ### Event identity
 
@@ -34,7 +34,7 @@ The history API permits null advice and exposes enrichment status, event identit
 - Only `PROCESSING` permits and requires both `lease_token` and `lease_expires_at`. Only `RETRY_PENDING` permits and requires `next_retry_at`.
 - `COMPLETED` requires `enriched_at` and advice containing a non-whitespace character. `last_error_code` is optional.
 
-Three partial indexes support future worker queries. The unique constraint supplies the event identity index.
+Three partial indexes support worker queries. The unique constraint supplies the event identity index.
 
 | Index | Keys | State predicate |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ Three partial indexes support future worker queries. The unique constraint suppl
 | `ix_clinical_alerts_retry_due` | `next_retry_at, id` | `RETRY_PENDING` |
 | `ix_clinical_alerts_expired_lease` | `lease_expires_at, id` | `PROCESSING` |
 
-These checks enforce row validity. Future workers must enforce transition ordering and verify lease ownership.
+These checks enforce row validity. The enrichment store enforces transition ordering and verifies lease ownership.
 
 ## Phase 9.1B standalone ingestion
 
@@ -110,6 +110,49 @@ In `app/backend/services/`, `kafka_delivery.py` dispatches raw records to `durab
 - Revocation cancels outstanding work. Assignment generations prevent stale completions from authorizing commits. On local reassignment the coordinator reconciles unresolved offsets with broker-confirmed progress and blocks mismatched replay. Replay metadata is process-local. Retention must cover outages and retries because a restarted process cannot reconstruct lost replay evidence.
 - Graceful stop halts dispatch and drains in-flight work and eligible commits. Buffered successors remain for replay. Defaults are 30 seconds per handler, 2 seconds for cancellation cleanup and 5 seconds for shutdown. Exceeding cleanup deadlines fails closed. Python cannot forcibly terminate an uncooperative coroutine or interrupt an executing Kafka client operation.
 
+## Phase 9.1D durable enrichment
+
+The [standalone entry point](../app/backend/enrichment_worker.py) is `python -m app.backend.enrichment_worker`. Running it starts real processing against the configured database. Activation requires separate approval. Neither FastAPI nor the Kafka coordinator starts this process. It requires PostgreSQL, vector-store and Ollama configuration. Kafka settings are validated when Kafka callers request them. The worker neither reads Kafka offsets nor acknowledges messages.
+
+### Claims and ownership
+
+[D1 persistence](../app/backend/services/enrichment_store.py) uses an independent session and short READ COMMITTED transaction for each operation. A claim selects one eligible row with `FOR UPDATE SKIP LOCKED`. Within each queue, rows are ordered by the corresponding partial index above. Each queue gets first preference once every three calls on the same store. This limits starvation locally, without providing global FIFO ordering or progress for continuously locked rows.
+
+| Condition | Transition and durable effect |
+| --- | --- |
+| Pending, retry due or processing lease expired, with budget left | Claim as `PROCESSING`, increment attempts once, issue a fresh UUID v4 and fixed expiry, clear prior schedule, error and result |
+| Valid owner, structurally valid advice | `COMPLETED` with advice and database completion time |
+| Valid owner, retryable error below limit | `RETRY_PENDING` with a database-relative retry time and approved error code |
+| Valid owner, permanent error or exhausted retry | `FAILED` with the error code |
+| Eligible row already at limit, including an expired final attempt | Maintenance sets `FAILED` and `ATTEMPTS_EXHAUSTED` without another claim |
+
+Only a confirmed claim commit returns a job. An expired reservation has already consumed one attempt, even when the process died before inference. Recovery consumes one more on a successful reclaim. Maintenance excludes future retries and active leases. Automatic processing excludes `LEGACY`, `COMPLETED` and `FAILED` throughout.
+
+For completion, retry and failure, the store first acquires the owner row lock. A separate conditional update checks alert ID, `PROCESSING`, token and expiry strictly later than PostgreSQL `clock_timestamp()`. This checks elapsed time **after** any lock wait, even if the blocker never changed the tuple. An empty `RETURNING` result means ownership was lost. Discard that result. All three transitions clear both lease fields. Only a retry retains a schedule. The original event ID, event time, insertion timestamp, patient, heart rate and severity never change.
+
+A timeout or lost commit response can leave the database change committed. The worker does not infer rollback, generate from an uncertain claim, compensate with a failure write or immediately replay uncertain inference. Later claims follow durable eligibility. Ingestion replay remains idempotent. Processing is at least once with bounded attempts and fenced database effects. **LLM calls can repeat**, including when a lease expires while a remote request is still executing.
+
+### Advice and worker lifecycle
+
+[D2 generation](../app/backend/services/alert_enrichment.py) reads the current patient and optional medical history in one outer join per attempt. It closes the patient session before vector retrieval or inference. The vector store uses a separate pool. Missing history fields are explicitly unknown. A missing patient is permanent (`PATIENT_MISSING`), possible on the migrated table without a patient foreign key. A failed lookup returns `CONTEXT_UNAVAILABLE`. Missing or failed retrieval returns `RETRIEVAL_FAILED` and skips inference.
+
+The existing patient-aware prompt uses retrieved guidelines and current context. The new path makes at most one model invocation per attempt. Inference failures, recognized timeouts and invalid responses use `INFERENCE_FAILED`, `TIMEOUT` and `INVALID_ADVICE`. Blank, non-string, NUL-containing and invalid UTF-8 text are rejected. Structural acceptance establishes neither clinical accuracy nor safety or grounding.
+
+[D3 orchestration](../app/backend/services/enrichment_worker.py) initializes one RAG instance before claiming. Recognized transient setup failures retry on that instance after 1, 2, 4 and successively longer delays capped at 30 seconds. Unexpected errors stop the process with a sanitized failure. Each slot claims only when free and finishes generation and finalization before another claim. A separate serial maintenance task runs even when all slots are busy.
+
+| Provisional setting | Default and behavior |
+| --- | --- |
+| Slots and attempts | 2 concurrent jobs per process, 5 claims per alert |
+| Fixed lease and generation deadline | 180 s lease without renewal, 90 s total for context, retrieval and inference. Deadline expiry routes to retry with `TIMEOUT` |
+| Store, initialization and close budgets | 15 s per store call including checkout, 30 s per vector initialization, 15 s per resource close. Lease must cover generation plus two store budgets and 5 s of margin |
+| Polling and maintenance | Idle wait 0.9–1.1 s, database failure cooldown 1–10 s. Sweep up to 100 rows, then wait 10 s |
+| Retry | Multiply 15 s by two for each attempt after the first, cap at 300 s, then jitter within 80–100% of that value. The store applies the persisted attempt limit |
+| Graceful drain | 30 s before cancelling remaining tasks |
+
+On supported loops SIGINT and SIGTERM stop intake and interrupt idle waits. A claim confirmed during shutdown can remain leased without starting generation. Active tasks drain, then outstanding tasks are cancelled and joined before closing RAG and disposing the application SQLAlchemy engine. No unconditional lease reset occurs. An unfinished reservation becomes eligible at expiry. External cancellation propagates. Cleanup depends on cooperative dependencies and may exceed the nominal budget. Cancelling locally does not guarantee remote Ollama computation has stopped.
+
+Worker events report state and maintenance counts without patient identifiers, prompt text, advice or raw exceptions. Third-party client logging, tracing settings and legacy error paths still require deployment review. Validate concurrency, latency margins and recovery behavior with the intended models before cutover.
+
 ## Deployment and recovery
 
 **[Migration 002](../migrations/002_ingestion_rejections.sql) has not been applied to the existing application database.** It creates the rejection table and constraints. Verify this schema before cutover. Fresh ORM schemas already include it.
@@ -127,6 +170,32 @@ In `app/backend/services/`, `kafka_delivery.py` dispatches raw records to `durab
 Both historical comparisons returned zero differences during rehearsal and deployment. All 129 alerts remained `LEGACY`, with no queued jobs. The migrated table retains its timezone-naive timestamp and lacks the patient foreign key and severity check present in fresh ORM schemas.
 
 ## Regression and local observations
+
+### Phase 9.1D verification
+
+Local runs on `dcaa74b` plus D4 changes used the project Python environment, PostgreSQL 17.8 and the existing disposable fixtures. Run from the repository root with the local Docker images listed below. Only run integration commands against the approved disposable infrastructure.
+
+```sh
+SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit --tb=short -ra
+SENTINEL_TEST_PG17=1 SENTINEL_TEST_KAFKA=0 python -m pytest -qs --tb=short --show-capture=no -ra \
+  tests/integration/test_alert_migration.py tests/integration/test_alert_ingestion_postgres.py \
+  tests/integration/test_rejection_postgres.py tests/integration/test_enrichment_store_postgres.py \
+  tests/integration/test_enrichment_pipeline.py
+SENTINEL_TEST_PG17=1 SENTINEL_TEST_KAFKA=1 python -m pytest -qs --tb=short --show-capture=no -ra \
+  tests/integration/test_kafka_delivery_integration.py tests/integration/test_kafka_delivery_recovery.py
+```
+
+| Final local suite | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Offline unit | 332 | 0 | 0 |
+| Disposable PostgreSQL, including 20 combined worker cases | 112 | 0 | 0 |
+| Disposable Kafka delivery and recovery | 19 | 0 | 0 |
+| Total | 463 | 0 | 0 |
+
+- **Combined evidence.** Ten cases each used fresh ORM tables and the disposable legacy baseline with migrations 001 and 002. Independent observers verified committed pending rows, replay, immutable fields, retries, exhaustion, patient key behavior, exclusive claims by two workers, maintenance at full capacity, cancellation, cleanup and stale-owner rejection. The four migrated legacy alerts stayed unchanged.
+- **Fault boundaries.** Tests forced due times and expiry in the fixture and simulated lost acknowledgments after genuine commits. No inference followed an uncertain claim and no compensating update followed an uncertain completion. Abrupt process death and transport-level response loss were not exercised.
+- **Vector lifecycle.** The installed PGVectorStore checks table columns through PGEngine on its background event loop. An intentionally absent fixture table caused a schema error. After provisioning synthetic vectors, an explicit retry on the same instance retrieved a guideline with fake embeddings and passed it to a fake LLM. The observer saw the tagged vector pool connection close after `PGEngine.close()`. A missing table requires intervention. The worker automatically retries recognized transient initialization failures only.
+- **Isolation.** Configuration tests exercised the existing lifespan function with synthetic settings and mocked FastAPI, Kafka, database and RAG resources. The Kafka regressions ran separately from the combined worker tests. All disposable containers and tmpfs cleanup were verified. The tests used only generated Kafka topics and disposable databases. They did not contact a live model, load the medical PDF or use the application knowledge base. These results do not establish hosted CI or production readiness.
 
 ### Phase 9.1C verification
 
