@@ -5,12 +5,13 @@ Tables:
   - patients            → Patient demographics (PII-sensitive)
   - medical_history     → Medical history, one-to-one with patients
   - clinical_alerts     → Real-time alerts triggered by abnormal vitals
+  - ingestion_rejections → Kafka rejection metadata without record bodies
 """
 
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    UUID, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer,
+    UUID, BigInteger, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer,
     String, Text, UniqueConstraint, text,
 )
 from sqlalchemy.orm import DeclarativeBase, relationship
@@ -138,3 +139,37 @@ class ClinicalAlert(Base):
 
     patient = relationship("Patient", back_populates="alerts")
 
+
+class IngestionRejection(Base):
+    """One immutable rejection per Kafka source position."""
+
+    __tablename__ = "ingestion_rejections"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_topic", "source_partition", "source_offset",
+            name="uq_ingestion_rejections_source",
+        ),
+        CheckConstraint(
+            "source_topic ~ '^[A-Za-z0-9._-]+$' AND source_topic NOT IN ('.', '..')",
+            name="ck_ingestion_rejections_topic",
+        ),
+        CheckConstraint("source_partition >= 0", name="ck_ingestion_rejections_partition"),
+        CheckConstraint("source_offset >= 0", name="ck_ingestion_rejections_offset"),
+        CheckConstraint(
+            "error_code IN ('MALFORMED_JSON', 'INVALID_ENCODING', 'INVALID_EVENT', "
+            "'UNKNOWN_PATIENT', 'EVENT_ID_CONFLICT')",
+            name="ck_ingestion_rejections_code",
+        ),
+        CheckConstraint(
+            "payload_sha256 ~ '^[0-9a-f]{64}$'", name="ck_ingestion_rejections_sha256"
+        ),
+    )
+
+    id = Column(BigInteger, primary_key=True)
+    source_topic = Column(String(249), nullable=False)
+    source_partition = Column(Integer, nullable=False)
+    source_offset = Column(BigInteger, nullable=False)
+    event_id = Column(UUID(as_uuid=True), nullable=True)
+    error_code = Column(String(32), nullable=False)
+    payload_sha256 = Column(String(64), nullable=False)
+    rejected_at = Column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
