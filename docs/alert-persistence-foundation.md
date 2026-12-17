@@ -83,7 +83,38 @@ When no ID is returned, a separate lookup relies on PostgreSQL **READ COMMITTED*
 
 Persistence outcomes become final only after transaction exit. A lost commit response can mean the row already exists. On `DB_FAILURE`, retry the original payload with the same UUID. Cancellation propagates without a success result.
 
+## Phase 9.1C durable Kafka delivery
+
+**The new coordinator remains inactive.** FastAPI still uses the enrichment-first consumer. Activation requires Phase 9.1D enrichment workers and an explicitly approved Phase 9.1E cutover.
+
+The new path provides **at-least-once delivery with idempotent PostgreSQL persistence**. A PostgreSQL transaction can commit before Kafka records the next offset. An interruption between those operations can replay a durable record. There is no end-to-end exactly-once guarantee.
+
+### Acknowledgment eligibility
+
+In `app/backend/services/`, `kafka_delivery.py` dispatches raw records to `durable_kafka_consumer.handle_record`. The handler decodes UTF-8 and JSON, calls `ingest_event` for objects and returns eligibility. Only the coordinator commits offsets.
+
+| Record or outcome | Action |
+| --- | --- |
+| Alert `INSERTED`, matching `DUPLICATE`, or `IGNORED_NORMAL` | Eligible to commit |
+| Invalid encoding, malformed JSON, invalid event (including unknown patient), or event identity conflict | Require rejection `INSERTED` or matching rejection `DUPLICATE` before committing |
+| Database failure on either path | Retry from the unresolved record without advancing past it |
+| Conflicting rejection evidence or unsupported payload type | Block that partition for intervention |
+
+`rejection_persistence.py` keys `ingestion_rejections` by source topic, partition and offset. Replay must match the sanitized error code, optional event UUID and SHA-256 fingerprint. The table excludes raw payloads. A tombstone uses a versioned marker and `INVALID_EVENT`. Literal marker bytes have the same fingerprint but yield `INVALID_ENCODING`, so substituting one for the other at the same position conflicts.
+
+### Offsets and lifecycle
+
+- A dedicated thread owns the Kafka client for group `sentinel-alert-ingestion-v1`. Auto-commit is disabled. Each manual commit specifies the eligible record's offset plus one for its partition, independent of the fetched position.
+- With `auto_offset_reset="none"`, missing or out-of-range positions stop delivery. Before first startup, a separately authorized deployment operation must verify the cluster, topic and group, explicitly commit approved starting positions for every partition and independently read them back. The coordinator never bootstraps or silently resets offsets. Test initialization at zero applies only to verified empty disposable topics with no existing group offsets.
+- Records run in order within each partition. Defaults allow four concurrent handlers and 32 buffered records across partitions. Pause/resume limits intake while work or commits are pending. Database retries rewind the unresolved suffix with jittered exponential backoff capped at 30 seconds. An uncertain Kafka commit retries the same next offset without rerunning the handler.
+- Revocation cancels outstanding work. Assignment generations prevent stale completions from authorizing commits. On local reassignment the coordinator reconciles unresolved offsets with broker-confirmed progress and blocks mismatched replay. Replay metadata is process-local. Retention must cover outages and retries because a restarted process cannot reconstruct lost replay evidence.
+- Graceful stop halts dispatch and drains in-flight work and eligible commits. Buffered successors remain for replay. Defaults are 30 seconds per handler, 2 seconds for cancellation cleanup and 5 seconds for shutdown. Exceeding cleanup deadlines fails closed. Python cannot forcibly terminate an uncooperative coroutine or interrupt an executing Kafka client operation.
+
 ## Deployment and recovery
+
+**[Migration 002](../migrations/002_ingestion_rejections.sql) has not been applied to the existing application database.** It creates the rejection table and constraints. Verify this schema before cutover. Fresh ORM schemas already include it. The planned cutover uses a fresh synthetic dataset and Kafka topic.
+
+### Migration 001 (alert enrichment)
 
 **Migration 001 has already been applied to the existing deployment. Do not rerun it.** Fresh databases use the updated SQLAlchemy metadata. For an unmigrated legacy deployment, follow this order.
 
@@ -97,12 +128,28 @@ Both historical comparisons returned zero differences during rehearsal and deplo
 
 ## Regression and local observations
 
-From the repository root, use the project Python environment. The integration suite requires Docker and the local `pgvector/pgvector:pg17` image. It uses synthetic records, a temporary loopback port and disposable memory-backed storage.
+### Phase 9.1C verification
+
+Run from the repository root in the project Python environment. Integration tests require Docker and local images `pgvector/pgvector:pg17` and, for Kafka tests, `apache/kafka:3.7.1`. Kafka tests require both opt-in flags. Fixtures use synthetic data, generated resource names, loopback ports and disposable tmpfs storage. They verify ownership and cleanup independently of the application Compose stack.
 
 ```sh
-python -B -m pytest --capture=sys -p no:cacheprovider -q tests/unit
-SENTINEL_TEST_PG17=1 python -B -m pytest -s -p no:cacheprovider -q tests/integration
+python -m pytest -q tests/unit
+SENTINEL_TEST_PG17=1 python -m pytest -qs --tb=short --show-capture=no \
+  tests/integration/test_alert_migration.py \
+  tests/integration/test_alert_ingestion_postgres.py \
+  tests/integration/test_rejection_postgres.py
+SENTINEL_TEST_PG17=1 SENTINEL_TEST_KAFKA=1 python -m pytest -qs --tb=short --show-capture=no \
+  tests/integration/test_kafka_delivery_integration.py \
+  tests/integration/test_kafka_delivery_recovery.py
 ```
+
+Final runs totaled **302 passed, 0 failed, 0 skipped** across separate commands (221 unit, 62 PostgreSQL integration, 10 Kafka delivery and 9 Kafka recovery).
+
+- **Real infrastructure.** Independent PostgreSQL and Kafka observers verified durable rows and committed offsets. Coverage included duplicate replay, rejection handling, permission denial and recovery, missing offsets, log truncation, actual group ownership transfer, bounded buffering, pause/resume and graceful shutdown.
+- **Controlled scenarios.** Tests seeded tombstone evidence at a marker record's position, cancelled a coordinator after persistence and before acknowledgment, and simulated a lost response after a genuine successful broker commit. Synchronization gates controlled timing during the real rebalance.
+- **Limits.** Genuine network response loss, abrupt process crashes and legitimate numerical gaps between delivered offsets remain unverified on real infrastructure. Log truncation tested an out-of-range position only.
+
+### Historical Phase 9.1A observations
 
 At revision `350f4dc`, 37 unit tests and 31 PostgreSQL 17.8 integration tests passed with no failures or skips. Integration coverage includes legacy preservation, constraint enforcement, ORM round trips, fresh schema comparison, lock timeout and late-stage DDL rollback. Disposable container cleanup was verified.
 
@@ -120,9 +167,7 @@ An initial combined run crashed in asyncpg. Narrowing the fixture's module-cache
 
 ## Outstanding work
 
-- Connect Kafka to standalone ingestion. Define durable rejection handling for malformed records, invalid events and conflicts. Commit offsets manually only after durable handling and address the shutdown cancellation warning.
+- Complete the controlled cutover after worker readiness and address the live consumer shutdown warning.
 - Add sanitized error logging that excludes raw payloads, patient details and credentials.
 - Allow ingestion to start independently of RAG and Ollama configuration and availability.
 - Implement independent enrichment workers with lease recovery, bounded retries and terminal failure handling.
-
-Stable identity and a unique constraint alone do not guarantee exactly-once processing.
