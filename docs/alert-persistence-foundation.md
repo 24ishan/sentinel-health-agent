@@ -44,6 +44,45 @@ Three partial indexes support future worker queries. The unique constraint suppl
 
 These checks enforce row validity. Future workers must enforce transition ordering and verify lease ownership.
 
+## Phase 9.1B standalone ingestion
+
+**The standalone ingestion service is tested but is not connected to the live Kafka pipeline.** The live consumer still calls the enrichment-first writer. The new service in `app/backend/services/alert_ingestion.py` uses the existing Phase 9.1A schema without schema changes or additional migrations.
+
+### Deterministic validation
+
+`validate_event(data)` accepts a decoded JSON object. It requires a UUID string in `event_id`, a nonblank string in `patient_id`, a positive integer `heart_rate` (excluding booleans and floats), and an ISO 8601 `timestamp` with a UTC offset. It preserves the source instant as UTC `event_timestamp`, separate from the row's insertion `timestamp`. Missing identities and times are never generated.
+
+The following inclusive ranges are synthetic simulator rules, not clinical thresholds.
+
+| Required status | Heart rate (BPM) |
+| --- | --- |
+| `NORMAL` | 60–99 |
+| `WARNING` | 101–120 |
+| `CRITICAL` | 121–160 |
+
+Unknown statuses, mismatches and undefined values including 100 raise `InvalidEventError`, as do other malformed inputs. Fully validated normal readings return `None`. Abnormal readings return an immutable `AlertEvent`. SpO2 is intentionally excluded from validation, storage and replay comparison. A change to SpO2 alone cannot produce a conflict.
+
+### Transaction and replay contract
+
+`await ingest_event(data, session_factory)` validates before opening a transaction and returns an `IngestionOutcome`. The caller supplies the async session factory. No patient history, RAG retrieval or inference is involved.
+
+| Outcome | Meaning |
+| --- | --- |
+| `IGNORED_NORMAL` | Valid normal reading, no transaction |
+| `INVALID_EVENT` | Invalid input, or unknown patient with no existing event |
+| `INSERTED` | New alert committed as `PENDING` |
+| `DUPLICATE` | Existing UUID and matching immutable fields |
+| `CONFLICT` | Existing UUID with different immutable fields |
+| `DB_FAILURE` | Database or connection failure, uncertain commit, or unverifiable competing insert |
+
+Within `session_factory.begin()`, a patient lookup uses `FOR KEY SHARE` to prevent deletion or key changes until transaction completion. This protects new inserts even on the migrated schema without a patient foreign key. If the patient is missing, the service still checks for a prior event to classify a replay.
+
+For a known patient, the insert records identity, source time, patient, heart rate and severity with zero attempts and null advice, lease, retry, error and completion fields. PostgreSQL arbitrates competing writes with `ON CONFLICT (event_id) DO NOTHING RETURNING id`.
+
+When no ID is returned, a separate lookup relies on PostgreSQL **READ COMMITTED** isolation to obtain a fresh snapshot after a competing transaction commits. It compares `patient_id`, `heart_rate`, `status` and `event_timestamp` by instant. Replay never overwrites a row or resets enrichment. Identical measurements under different UUIDs remain separate events.
+
+Persistence outcomes become final only after transaction exit. A lost commit response can mean the row already exists. On `DB_FAILURE`, retry the original payload with the same UUID. Cancellation propagates without a success result.
+
 ## Deployment and recovery
 
 **Migration 001 has already been applied to the existing deployment. Do not rerun it.** Fresh databases use the updated SQLAlchemy metadata. For an unmigrated legacy deployment, follow this order.
@@ -71,6 +110,19 @@ A manual local smoke test confirmed FastAPI startup, Kafka connectivity, healthy
 
 Shutdown completed in 136 ms. RAG cleanup now awaits `PGEngine.close()`, while the separate SQLAlchemy async engine retains `dispose()`. Normal Kafka task cancellation can still produce a misleading timeout warning.
 
+### Phase 9.1B verification at `7b5abac`
+
+The unit suite passed 108 tests. The PostgreSQL 17.8 suite passed 47 tests, including 16 ingestion tests, with no failures or skips in the final runs. On both fresh ORM and migrated legacy schemas, synchronized independent sessions confirmed four READ COMMITTED contention scenarios via `pg_blocking_pids()`. Identical races yielded one insert and one duplicate. Conflicting races yielded one insert and one conflict. An independent observer confirmed one committed row per race. A division-by-zero error after insertion rolled back the write, leaving zero new rows before a successful retry.
+
+The fixture verifies container ownership by ID, generated name and label, checks the random loopback port and verifies tmpfs-only storage before connecting. It uses generated credentials and disposable databases. Migration 001 runs only on disposable legacy test cases. Cleanup verifies ownership before removal and confirms the container is gone.
+
+An initial combined run crashed in asyncpg. Narrowing the fixture's module-cache patch to the synthetic configuration entry avoided reloading native dependencies between suites. The full rerun passed.
+
 ## Outstanding work
 
-Persist abnormal readings as `PENDING` before inference, decouple consumer startup from RAG availability, handle duplicate deliveries idempotently and commit Kafka offsets manually after durable handling. Implement enrichment workers with lease recovery, bounded retries and terminal failure handling. Address the cancellation warning during Kafka work. Stable identity and a unique constraint alone do not guarantee exactly-once processing.
+- Connect Kafka to standalone ingestion. Define durable rejection handling for malformed records, invalid events and conflicts. Commit offsets manually only after durable handling and address the shutdown cancellation warning.
+- Add sanitized error logging that excludes raw payloads, patient details and credentials.
+- Allow ingestion to start independently of RAG and Ollama configuration and availability.
+- Implement independent enrichment workers with lease recovery, bounded retries and terminal failure handling.
+
+Stable identity and a unique constraint alone do not guarantee exactly-once processing.
