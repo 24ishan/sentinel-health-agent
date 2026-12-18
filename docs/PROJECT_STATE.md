@@ -4,7 +4,7 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 9.1E.5B — assembled scenario passed on disposable infrastructure with mocked AI. Independent review pending.**
+**Phase 9.1E6E — controlled local activation and shutdown verified on 18 December 2026. Branch review and merge remain pending.**
 
 **AI-assisted development workflow — W1 through W5 complete.**
 
@@ -24,19 +24,23 @@ W3.2 verified a clean Python 3.11 installation, `pip check` and 221 passing unit
 - **9.1D** adds the PostgreSQL enrichment store (D1, `48f1ed8`), independent advice generation (D2, `d5cb07b`) and bounded standalone worker (D3, `dcaa74b`). D4 verifies their interaction on fresh and migrated disposable databases. See the [worker contract](alert-persistence-foundation.md#phase-91d-durable-enrichment).
 - **9.1E1–E4** covered architecture inspection, isolated configuration (`ab409fb`), independent FastAPI (`80421a8`) and standalone ingestion (`9fb0123`).
 - **9.1E5A** prepared explicit simulator configuration and the four-record demo (`f7b55ee`).
+- **9.1E5B** assembled FastAPI and both workers in a disposable integration scenario (`4ec48cc`).
+- **9.1E6** verified the local schema, ingestion outcome, live enrichment, Streamlit alert history and shutdown. The original publication remains unattributed. See [evidence and limits](alert-persistence-foundation.md#controlled-activation-e6).
 
 ## Runtime and activation
 
-FastAPI serves database routes with optional AI and starts no consumer. Standalone ingestion persists abnormal readings before Kafka acknowledgment without AI. Standalone enrichment claims persisted alerts independently. Neither durable process has run against the actual infrastructure. See [configuration and process order](../README.md#6-controlled-startup-and-shutdown).
+FastAPI serves database routes with optional AI and starts no consumer. Standalone ingestion persists abnormal readings before Kafka acknowledgment without AI. Standalone enrichment claims persisted alerts independently. Both workers ran locally on synthetic data. All application processes exited cleanly. Docker infrastructure and remote Ollama remained available. See [configuration and process order](../README.md#6-controlled-startup-and-shutdown).
 
 ## Immediate roadmap
 
-1. Independently review E5B and its [verification evidence](alert-persistence-foundation.md#phase-91e5b-verification).
-2. Obtain separate approval before activation. Verify [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation). Use a fresh synthetic dataset and topic, preserve schema history, RAG knowledge base and backups, verify migration 002 and [initialize and confirm offsets](alert-persistence-foundation.md#offsets-and-lifecycle) for every partition.
+1. Review `feat/controlled-alert-activation` against local `main` at `576bdf7`. Main includes the persistence and delivery work through 9.1D (PR #19 merged enrichment). The 9.1E runtime changes remain on the feature branch. Confirm hosted CI before merging.
+2. Keep broader Phase 9 closure separate from this local result. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Deployment and verification baseline
 
-On the existing application database, **migration 001 is applied** and must not be rerun. **Migration 002 is unapplied.** Fresh ORM schema creation and disposable integration runs do not establish deployment status. Consult the [migration and recovery notes](alert-persistence-foundation.md#deployment-and-recovery) before planning any database work.
+On the existing application database, **both migration schemas are applied and verified. Do not rerun either migration.** Fresh ORM schema creation and disposable integration runs do not establish deployment status. Consult the [migration and recovery notes](alert-persistence-foundation.md#deployment-and-recovery) before planning any database work.
+
+E6 ended with 2 patients, 2 histories, 129 legacy alerts, one completed alert, one durable rejection, 473 embeddings and zero queued jobs. The controlled group was empty at offset 4 with zero lag. This records a local exercise only.
 
 E5B on `f7b55ee` plus the local scenario recorded **1 passed in 7.23 seconds**. Real disposable PostgreSQL and Kafka exercised persistence, acknowledgment ordering and restart. In-process API history showed the same alert before and after mocked enrichment. No deployment, live AI or hosted CI verification.
 

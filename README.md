@@ -1,8 +1,8 @@
 # 🏥 Sentinel Health Agent
 
-An AI-powered, real-time clinical alert monitoring system. Consumes patient vitals from Apache Kafka, enriches alerts with **Retrieval-Augmented Generation (RAG)** using local LLMs via Ollama, onboards patients with full medical history, and provides nurses with a **LangGraph + MCP-powered chatbot** for clinical consultation.
+An AI-powered, real-time clinical alert monitoring system. Consumes patient vitals from Apache Kafka, enriches alerts with **Retrieval-Augmented Generation (RAG)** using local LLMs via Ollama, onboards patients with full medical history, and provides nurses with a **LangGraph chatbot with structured tool calling** for clinical consultation.
 
-> Built to showcase production-level GenAI engineering: LangGraph agents, MCP tool-calling, RAG pipelines, real-time streaming, and multi-page Streamlit dashboards.
+> Synthetic-data prototype. A completed enrichment means the worker saved structurally valid text. It does not establish clinical accuracy or usefulness.
 
 ---
 
@@ -51,7 +51,7 @@ SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit --tb=s
 
 ## 🏗️ Architecture
 
-The feature branch implements three independent backend processes. Neither durable worker has been activated against application infrastructure. [Project state](docs/PROJECT_STATE.md) tracks verification and deployment separately.
+The feature branch implements three independent backend processes. Both workers ran against local application infrastructure during [controlled verification](docs/alert-persistence-foundation.md#controlled-activation-e6). All application processes were shut down afterward. [Project state](docs/PROJECT_STATE.md) tracks verification and deployment separately.
 
 ```text
 Simulator → Kafka → ingestion worker → PostgreSQL ← enrichment worker → pgvector + Ollama
@@ -71,7 +71,7 @@ FastAPI serves persisted alerts through `GET /history` while advice is pending. 
 ```
 Nurse types message  →  POST /chat  →  LangGraph Agent:
     START
-      └─▶ llm_node (ChatOllama + 4 MCP tools)
+      └─▶ llm_node (ChatOllama + 4 structured tools)
                │
                ├─▶ [tool calls?] YES → tool_executor (ToolNode)
                │       ├── get_patient_profile(patient_id)
@@ -93,14 +93,14 @@ Nurse types message  →  POST /chat  →  LangGraph Agent:
 | **FastAPI App** | `app/backend/main.py` | Lifespan, router registration |
 | **Database** | `app/backend/database.py` | Async engine, `async_sessionmaker`, env validation |
 | **Ingestion** | `app/backend/ingestion_worker.py` | Owns Kafka delivery and its database pool |
-| **Durable delivery (inactive)** | `app/backend/services/kafka_delivery.py`, `durable_kafka_consumer.py` | Partition coordination, manual commits and record classification |
+| **Durable delivery** | `app/backend/services/kafka_delivery.py`, `durable_kafka_consumer.py` | Partition coordination, manual commits and record classification |
 | **Standalone persistence** | `app/backend/services/alert_ingestion.py`, `rejection_persistence.py` | Idempotent alerts and durable rejection evidence |
 | **Enrichment** | `app/backend/enrichment_worker.py` | Claims pending alerts and generates advice |
 | **RAG Service** | `app/backend/services/rag_service.py` | pgvector similarity search + Ollama LLM (`MedicalRAG`) |
 | **Alert History** | `app/backend/services/history.py` | PostgreSQL alert retrieval |
 | **LLM Prompts** | `app/backend/services/prompts.py` | Clinical prompt templates (basic + enriched) |
 | **LangGraph Agent** | `app/backend/agent/chatbot_graph.py` | `ChatbotGraphBuilder` class — StateGraph + MemorySaver |
-| **MCP Tools** | `app/backend/mcp_tools/patient_tools.py` | `PatientToolkit` class — `StructuredTool` wrappers |
+| **Patient tools** | `app/backend/mcp_tools/patient_tools.py` | `PatientToolkit` class — `StructuredTool` wrappers |
 | **Core Router** | `app/backend/routers/core.py` | `/` `/health` `/health/rag` `/history` `/upload` |
 | **Patients Router** | `app/backend/routers/patients.py` | CRUD for Patient + MedicalHistory |
 | **Chatbot Router** | `app/backend/routers/chatbot.py` | `POST /chat`, session management |
@@ -130,7 +130,7 @@ sentinel-health-agent/
 │   │   ├── agent/
 │   │   │   └── chatbot_graph.py       # ChatbotGraphBuilder (LangGraph StateGraph)
 │   │   ├── mcp_tools/
-│   │   │   └── patient_tools.py       # PatientToolkit (MCP StructuredTools)
+│   │   │   └── patient_tools.py       # PatientToolkit (LangChain StructuredTool wrappers)
 │   │   ├── routers/
 │   │   │   ├── core.py                # /health /history /upload endpoints
 │   │   │   ├── patients.py            # /patients CRUD endpoints
@@ -231,7 +231,7 @@ For a verified new database, enable pgvector and create the four ORM tables, inc
 python init_db.py
 ```
 
-`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. Migration 002 remains unapplied to the existing application database.
+`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has both migration schemas.
 
 ### 6. Controlled startup and shutdown
 
@@ -239,15 +239,23 @@ For a separately approved run only. All three processes use the PostgreSQL setti
 
 | Process | Command | Additional requirements |
 |---|---|---|
-| API | `uvicorn app.backend.main:app --port 8000` | Optional AI settings for chat and indexing. No Kafka. Restart after failed RAG initialization to retry. |
+| API | `python -m uvicorn app.backend.main:app --host 127.0.0.1 --port 8000` | Optional AI settings for chat and indexing. No Kafka. Restart after failed RAG initialization to retry. |
 | Ingestion | `python -m app.backend.ingestion_worker` | Explicit `KAFKA_BOOTSTRAP_SERVERS` and `KAFKA_CONSUMER_TOPIC`. No AI. |
 | Enrichment | `python -m app.backend.enrichment_worker` | AI settings, available models and vector store. No Kafka. |
 
-1. Verify infrastructure and schema. On the existing DB, **001 is applied and must never be rerun**. **002 is unapplied** and must be applied under separate approval and verified before ingestion. Preserve the knowledge base and backups.
+1. Verify the target database, alert workflow and rejection schema. **Migrations 001 and 002 are applied and verified on the existing local database. Do not rerun either.** Preserve existing data, the knowledge base and backups.
 2. Confirm [legacy writers are stopped and the enrichment queue is isolated](docs/alert-persistence-foundation.md#writer-and-queue-isolation). A fresh Kafka topic alone cannot isolate database work.
-3. Verify the cluster, fresh topic and inactive group `sentinel-alert-ingestion-v1`. Explicitly commit approved starting offsets for **every partition** and independently read them back before first ingestion. There is [no automatic reset](docs/alert-persistence-foundation.md#offsets-and-lifecycle). Preserve committed positions on restart.
-4. Start the API, check `/health` and confirm registered synthetic patients. Start ingestion and confirm assignment separately. For a pending-alert demonstration, publish the finite demo below and inspect history before starting enrichment. For continuous operation start the simulator last.
-5. Stop the producer first. Allow ingestion to catch up, then signal ingestion and wait for drain and commits. Stop enrichment and allow cleanup, then stop the API before infrastructure. Use SIGINT or SIGTERM for workers.
+3. Verify the cluster, topic and inactive group `sentinel-alert-ingestion-v1`. For a new topic only, initialize approved starting offsets for **every partition** under separate approval and independently read them back before first ingestion. There is [no automatic reset](docs/alert-persistence-foundation.md#offsets-and-lifecycle). Preserve committed positions on restart.
+4. Run each process in its own terminal. Start the API, check `/health` and confirm registered synthetic patients. This endpoint checks only the API and database. The optional `/health/rag` probe can invoke models. Start ingestion and confirm assignment separately. For a pending-alert demonstration, publish the finite demo below and inspect history before starting enrichment. For continuous operation start the simulator last.
+5. Stop publishing, close Streamlit and let ingestion catch up. Send SIGINT or SIGTERM to ingestion and wait for drain, commits and exit. Verify group inactivity and offsets. If enrichment is running, signal it and wait for cleanup. Stop Uvicorn with Ctrl+C and verify shutdown. Docker and Ollama are managed separately.
+
+For an approved restart of the existing local run, verify the saved position first. At shutdown, partition 0 had committed offset 4, end offset 4 and lag 0. Keep the historical `vitals_stream` topic separate. Use this process-local override for ingestion without editing `.env`.
+
+```bash
+KAFKA_BOOTSTRAP_SERVERS=localhost:9092 \
+KAFKA_CONSUMER_TOPIC=sentinel-vitals-controlled-20261218-e6-4ec48cc \
+python -m app.backend.ingestion_worker
+```
 
 ### 7. (Optional) Ingest Medical PDFs
 
@@ -275,8 +283,8 @@ Without `--demo`, repeat `--patient-id` for multiple patients. Continuous sends 
 ### 9. Launch the Dashboard
 
 ```bash
-streamlit run app/dashboard/home.py
-# Opens on http://localhost:8501
+python -m streamlit run app/dashboard/home.py --server.address 127.0.0.1 --server.port 8501
+# Open http://127.0.0.1:8501 and select Alert History
 ```
 
 ---
@@ -310,7 +318,7 @@ The Nurse Chatbot uses a **ReAct-style LangGraph `StateGraph` built by `ChatbotG
 AgentState:
   messages    → Full conversation history (add_messages reducer — appends, never replaces)
   patient_id  → Which patient the nurse is consulting about
-  tools_used  → MCP tools called this turn (returned to UI for transparency)
+  tools_used  → structured tools called this turn (returned to UI for transparency)
 
 Graph:
   START → llm_node → (conditional) → tool_executor → llm_node → ... → END
@@ -325,7 +333,9 @@ toolkit  = PatientToolkit(session, rag_service)
 compiled = ChatbotGraphBuilder(toolkit.get_tools()).build()
 ```
 
-**Available MCP tools:**
+**Available structured tools**
+
+LangGraph’s `ToolNode` executes four LangChain `StructuredTool` wrappers in process. The `mcp_tools` directory contains these local tools. Model Context Protocol (MCP) client-server integration remains planned.
 
 | Tool | Description |
 |------|-------------|
@@ -387,7 +397,7 @@ services:
 
 ## 💡 Future development
 
-Follow the [immediate roadmap](docs/PROJECT_STATE.md#immediate-roadmap) for worker readiness and controlled cutover. The ideas below are unprioritized suggestions.
+Follow the [immediate roadmap](docs/PROJECT_STATE.md#immediate-roadmap) for review and remaining verification limits. The ideas below are unprioritized suggestions.
 
 | Feature | Why It's Interesting |
 |---------|----------------------|
@@ -395,7 +405,7 @@ Follow the [immediate roadmap](docs/PROJECT_STATE.md#immediate-roadmap) for work
 | **Multi-vital analysis** | Use existing SpO2 readings and add BP; detect dangerous vital combinations |
 | **Human-in-the-loop** | `interrupt()` node before saving AI advice — nurse approves/edits |
 | **RAG evaluation page** | Show retrieved chunks + similarity scores per alert |
-| **Real MCP Server** | Wrap `patient_tools.py` with `FastMCP` (official MCP SDK) over SSE transport |
+| **MCP client-server integration** | Expose the patient tools through a FastMCP server and connect the chatbot as an MCP client |
 
 ---
 
