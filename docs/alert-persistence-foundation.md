@@ -155,6 +155,12 @@ Worker events report state and maintenance counts without patient identifiers, p
 
 **[Migration 002](../migrations/002_ingestion_rejections.sql) has not been applied to the existing application database.** It creates the rejection table and constraints. Verify this schema before cutover. Fresh ORM schemas already include it.
 
+### Writer and queue isolation
+
+Before activation, verify no older FastAPI deployment, standalone legacy consumer or other writer can still run the `KafkaConsumerService` → `ProcessAlerts` path against the target. Check restart policies as well as running instances. Keep enrichment stopped until the pending-alert checks are complete.
+
+The worker scans the configured alerts table across all patients and topics. Claims and maintenance can touch `PENDING`, due `RETRY_PENDING` and expired `PROCESSING` rows. Future retries and current leases may become eligible during the run. Verify that every row in these three states belongs to the approved synthetic workload and exclude unrelated writers and workers. If isolation is uncertain, leave enrichment stopped. Preserve existing rows, the knowledge base and backups.
+
 ### Migration 001 (alert enrichment)
 
 **Migration 001 has already been applied to the existing deployment. Do not rerun it.** Fresh databases use the updated SQLAlchemy metadata. For an unmigrated legacy deployment, follow this order.
@@ -168,6 +174,27 @@ Worker events report state and maintenance counts without patient identifiers, p
 Both historical comparisons returned zero differences during rehearsal and deployment. All 129 alerts remained `LEGACY`, with no queued jobs. The migrated table retains its timezone-naive timestamp and lacks the patient foreign key and severity check present in fresh ORM schemas.
 
 ## Regression and local observations
+
+### Phase 9.1E.5B verification
+
+One approved local run on `f7b55ee` plus the [assembled scenario](../tests/integration/test_controlled_activation.py) passed in **7.23 seconds** (1 passed, 0 failed, 0 skipped). The existing opt-in fixtures used local images only, PostgreSQL 17.8 with a fresh ORM schema and Kafka 3.7.1 with one new partition. Both verified container and tmpfs cleanup.
+
+```sh
+SENTINEL_TEST_PG17=1 SENTINEL_TEST_KAFKA=1 python -m pytest -qs --tb=short --show-capture=no tests/integration/test_controlled_activation.py::test_controlled_activation
+```
+
+FastAPI lifespan and standalone ingestion ran without AI settings. Enrichment stayed stopped during the simulator demo. Independent Kafka and PostgreSQL observers checked the next committed offset and visible rows. PostgreSQL lock waits established when each insert was unresolved.
+
+| Checkpoint | Next offset | Observed result |
+|---|---:|---|
+| Empty partition | 0 | Explicit initialization and readback |
+| Critical insert blocked | 1 | Normal handled, zero visible alerts |
+| Rejection insert blocked | 3 | Critical and identical replay produced one pending alert, zero visible rejections |
+| Demo complete | 4 | One `INVALID_EVENT` rejection at offset 3, one `PENDING` alert visible through `/history` without advice |
+| Fresh coordinator | 5 | Only the normal probe queued at offset 4 during shutdown was handled |
+| Enrichment and shutdown | 5 | Same alert ID and event UUID, one attempt, `COMPLETED` and synthetic advice visible through `/history`. Rejection unchanged |
+
+The test ran both worker entry coroutines with separate pools and used in-process ASGI requests. It checked graceful drains, coordinator quiescence, pool disposal and mock closure. Retrieval and generation were deterministic mocks. This run did not exercise OS process signals, a deployed HTTP listener, a migrated database, live Ollama or the application knowledge base.
 
 ### Phase 9.1D verification
 

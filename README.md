@@ -244,9 +244,10 @@ For a separately approved run only. All three processes use the PostgreSQL setti
 | Enrichment | `python -m app.backend.enrichment_worker` | AI settings, available models and vector store. No Kafka. |
 
 1. Verify infrastructure and schema. On the existing DB, **001 is applied and must never be rerun**. **002 is unapplied** and must be applied under separate approval and verified before ingestion. Preserve the knowledge base and backups.
-2. Verify the cluster, fresh topic and inactive group `sentinel-alert-ingestion-v1`. Explicitly commit approved starting offsets for **every partition** and independently read them back before first ingestion. There is [no automatic reset](docs/alert-persistence-foundation.md#offsets-and-lifecycle). Preserve committed positions on restart.
-3. Start the API, check `/health` and confirm registered synthetic patients. Start ingestion and confirm assignment separately. For a pending-alert demonstration, publish the finite demo below and inspect history before starting enrichment. For continuous operation start the simulator last.
-4. Stop the producer first. Allow ingestion to catch up, then signal ingestion and wait for drain and commits. Stop enrichment and allow cleanup, then stop the API before infrastructure. Use SIGINT or SIGTERM for workers.
+2. Confirm [legacy writers are stopped and the enrichment queue is isolated](docs/alert-persistence-foundation.md#writer-and-queue-isolation). A fresh Kafka topic alone cannot isolate database work.
+3. Verify the cluster, fresh topic and inactive group `sentinel-alert-ingestion-v1`. Explicitly commit approved starting offsets for **every partition** and independently read them back before first ingestion. There is [no automatic reset](docs/alert-persistence-foundation.md#offsets-and-lifecycle). Preserve committed positions on restart.
+4. Start the API, check `/health` and confirm registered synthetic patients. Start ingestion and confirm assignment separately. For a pending-alert demonstration, publish the finite demo below and inspect history before starting enrichment. For continuous operation start the simulator last.
+5. Stop the producer first. Allow ingestion to catch up, then signal ingestion and wait for drain and commits. Stop enrichment and allow cleanup, then stop the API before infrastructure. Use SIGINT or SIGTERM for workers.
 
 ### 7. (Optional) Ingest Medical PDFs
 

@@ -4,13 +4,13 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 9.1E.5A — simulator prepared and offline regression complete locally. Independent review pending.**
+**Phase 9.1E.5B — assembled scenario passed on disposable infrastructure with mocked AI. Independent review pending.**
 
-**AI-assisted development workflow — W1 through W4 complete.**
+**AI-assisted development workflow — W1 through W5 complete.**
 
 - **W1** established shared repository context and engineering instructions.
 - **W2** established Git and agent coordination.
-- **W3** added automated quality gates. Hosted [CI](../.github/workflows/ci.yml) run #1 succeeded at `fe4ed81`. That historical result does not establish CI status for Phase 9.1D.
+- **W3** added automated quality gates. Hosted [CI](../.github/workflows/ci.yml) run #1 succeeded at `fe4ed81`. That historical result does not establish CI status for the current branch.
 - **W4** added three [repository skills](../README.md#repository-codex-skills). All three passed explicit file-based procedural validation in PyCharm. Native discovery remained unavailable after restart. The cause is unknown.
 
 W3.2 verified a clean Python 3.11 installation, `pip check` and 221 passing unit tests locally. After formatting in W3.3, all 54 Python files passed Ruff lint and format checks and all 221 unit tests passed again. See [local verification](../README.md#ci-and-local-verification). Workflow changes do not authorize deployment, database changes or consumer activation.
@@ -23,6 +23,7 @@ W3.2 verified a clean Python 3.11 installation, `pip check` and 221 passing unit
 - **9.1C** added durable rejection handling and a Kafka coordinator with manual acknowledgments, ordered partition processing and recovery tests. PR #17 merged this work.
 - **9.1D** adds the PostgreSQL enrichment store (D1, `48f1ed8`), independent advice generation (D2, `d5cb07b`) and bounded standalone worker (D3, `dcaa74b`). D4 verifies their interaction on fresh and migrated disposable databases. See the [worker contract](alert-persistence-foundation.md#phase-91d-durable-enrichment).
 - **9.1E1–E4** covered architecture inspection, isolated configuration (`ab409fb`), independent FastAPI (`80421a8`) and standalone ingestion (`9fb0123`).
+- **9.1E5A** prepared explicit simulator configuration and the four-record demo (`f7b55ee`).
 
 ## Runtime and activation
 
@@ -30,12 +31,14 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Review E5A. E5B remains a proposed disposable assembled-path test with mocked AI.
-2. Obtain separate approval before activation. Use a fresh synthetic dataset and topic, preserve schema history, RAG knowledge base and backups, verify migration 002 and [initialize and confirm offsets](alert-persistence-foundation.md#offsets-and-lifecycle) for every partition.
+1. Independently review E5B and its [verification evidence](alert-persistence-foundation.md#phase-91e5b-verification).
+2. Obtain separate approval before activation. Verify [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation). Use a fresh synthetic dataset and topic, preserve schema history, RAG knowledge base and backups, verify migration 002 and [initialize and confirm offsets](alert-persistence-foundation.md#offsets-and-lifecycle) for every partition.
 
 ## Deployment and verification baseline
 
 On the existing application database, **migration 001 is applied** and must not be rerun. **Migration 002 is unapplied.** Fresh ORM schema creation and disposable integration runs do not establish deployment status. Consult the [migration and recovery notes](alert-persistence-foundation.md#deployment-and-recovery) before planning any database work.
+
+E5B on `f7b55ee` plus the local scenario recorded **1 passed in 7.23 seconds**. Real disposable PostgreSQL and Kafka exercised persistence, acknowledgment ordering and restart. In-process API history showed the same alert before and after mocked enrichment. No deployment, live AI or hosted CI verification.
 
 E5A on `9fb0123` plus local simulator and test changes recorded **392 offline unit tests passed, 0 failed, 0 skipped**. No integration run or hosted CI result for E5A.
 
