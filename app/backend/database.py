@@ -51,20 +51,18 @@ AsyncSessionLocal: async_sessionmaker[AsyncSession] = async_sessionmaker(
 )
 
 
-def validate_env_vars() -> None:
-    """
-    Validate that all required environment variables are present.
+def validate_database_url() -> None:
+    if not DATABASE_URL or "None" in DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not properly configured")
 
-    Raises:
-        RuntimeError: If any required variable is missing or DATABASE_URL
-                      contains unresolved 'None' placeholders.
-    """
+
+def validate_env_vars() -> None:
+    """Additional startup checks for the legacy FastAPI process only."""
     required = ["KAFKA_BOOTSTRAP_SERVERS", "KAFKA_CONSUMER_TOPIC", "OLLAMA_HOST"]
     missing = [var for var in required if not os.getenv(var)]
     if missing:
         raise RuntimeError(
             f"Missing required environment variables: {', '.join(missing)}"
         )
-    if not DATABASE_URL or "None" in DATABASE_URL:
-        raise RuntimeError("DATABASE_URL is not properly configured")
+    validate_database_url()
     logger.info("✅ All environment variables validated")

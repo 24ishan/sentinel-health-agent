@@ -40,7 +40,6 @@ POSTGRES_PATIENTS_TABLE = _get_env(
 POSTGRES_MEDICAL_HISTORY_TABLE = _get_env(
     "POSTGRES_MEDICAL_HISTORY_TABLE", default="medical_history", required=False
 )
-VECTOR_TABLE_NAME = _get_env("VECTOR_TABLE_NAME", required=True)
 
 # Construct DATABASE_URL
 DATABASE_URL = (
@@ -50,18 +49,27 @@ DATABASE_URL = (
 )
 
 
+_KAFKA_SETTINGS = ("KAFKA_BOOTSTRAP_SERVERS", "KAFKA_CONSUMER_TOPIC")
+_AI_SETTINGS = (
+    "VECTOR_TABLE_NAME",
+    "OLLAMA_HOST",
+    "MEDICAL_EMBEDDING_MODEL",
+    "LLM_MODEL",
+)
+
+
 def __getattr__(name: str) -> str:
-    """Require Kafka settings only for callers importing those settings."""
-    if name in ("KAFKA_BOOTSTRAP_SERVERS", "KAFKA_CONSUMER_TOPIC"):
+    """Require Kafka and AI settings only when a caller requests them."""
+    if name in _KAFKA_SETTINGS or name in _AI_SETTINGS:
         return _get_env(name)
     raise AttributeError(name)
 
 
-# Ollama Configuration
-OLLAMA_HOST = _get_env("OLLAMA_HOST", required=True)
-NO_PROXY = _get_env("NO_PROXY", default="localhost,127.0.0.1", required=False)
-MEDICAL_EMBEDDING_MODEL = _get_env("MEDICAL_EMBEDDING_MODEL", required=True)
-LLM_MODEL = _get_env("LLM_MODEL", required=True)
+def validate_enrichment_settings() -> None:
+    """Check the full worker contract, including the host read by Ollama clients."""
+    for name in _AI_SETTINGS:
+        _get_env(name)
 
-# Logging Configuration
+
+NO_PROXY = _get_env("NO_PROXY", default="localhost,127.0.0.1", required=False)
 LOG_LEVEL = _get_env("LOG_LEVEL", default="INFO", required=False)

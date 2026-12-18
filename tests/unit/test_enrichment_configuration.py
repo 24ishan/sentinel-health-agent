@@ -20,24 +20,71 @@ def load(name):
     return module
 
 
+DATABASE_KEYS = (
+    "POSTGRES_HOST",
+    "POSTGRES_USER_NAME",
+    "POSTGRES_PASSWORD",
+    "POSTGRES_DB",
+    "POSTGRES_CLINICAL_ALERTS_TABLE",
+)
+AI_KEYS = ("VECTOR_TABLE_NAME", "OLLAMA_HOST", "MEDICAL_EMBEDDING_MODEL", "LLM_MODEL")
+KAFKA_KEYS = ("KAFKA_BOOTSTRAP_SERVERS", "KAFKA_CONSUMER_TOPIC")
+
+
+@pytest.mark.parametrize("name", DATABASE_KEYS)
+def test_missing_database_setting(name):
+    env = dict.fromkeys(DATABASE_KEYS, "synthetic")
+    del env[name]
+    with patch("os.getenv", side_effect=env.get), pytest.raises(ValueError, match=name):
+        load("app.utils.config")
+
+
+def test_database_models_and_kafka_without_ai(monkeypatch):
+    env = dict.fromkeys(DATABASE_KEYS, "synthetic")
+    with (
+        patch("dotenv.load_dotenv"),
+        patch("os.getenv", side_effect=env.get),
+        patch("sqlalchemy.ext.asyncio.create_async_engine") as engine,
+    ):
+        config = load("app.utils.config")
+        monkeypatch.setitem(sys.modules, "app.utils.config", config)
+        db = load("app.backend.database")
+        db.validate_database_url()
+        engine.assert_called_once()
+        models = load("app.backend.models")
+        assert models.Patient.__tablename__ == "patients"
+        assert models.MedicalHistory.__tablename__ == "medical_history"
+        assert models.ClinicalAlert.__tablename__ == "synthetic"
+        assert config.POSTGRES_PORT == "5432"
+        for name in KAFKA_KEYS + AI_KEYS:
+            with pytest.raises(ValueError, match=name):
+                getattr(config, name)
+        env.update(dict.fromkeys(KAFKA_KEYS, "offline"))
+        assert config.KAFKA_BOOTSTRAP_SERVERS == "offline"
+        assert config.KAFKA_CONSUMER_TOPIC == "offline"
+        with pytest.raises(RuntimeError, match="OLLAMA_HOST"):
+            db.validate_env_vars()
+
+
+@pytest.mark.parametrize("name", AI_KEYS)
+def test_worker_requires_ai_before_rag_construction(monkeypatch, name):
+    env = dict.fromkeys(DATABASE_KEYS + AI_KEYS, "synthetic")
+    env[name] = ""
+    with patch("dotenv.load_dotenv"), patch("os.getenv", side_effect=env.get):
+        monkeypatch.setitem(sys.modules, "app.utils.config", load("app.utils.config"))
+        rag = Mock()
+        monkeypatch.setitem(sys.modules, "app.backend.services.rag_service", rag)
+        entry = load("app.backend.enrichment_worker")
+        with pytest.raises(ValueError, match=name):
+            entry._rag()
+        rag.MedicalRAG.assert_not_called()
+
+
 def test_worker_without_kafka_and_legacy_startup(monkeypatch):
     def install(name, module):
         monkeypatch.setitem(sys.modules, name, module)
 
-    env = {
-        key: "synthetic"
-        for key in (
-            "POSTGRES_HOST",
-            "POSTGRES_USER_NAME",
-            "POSTGRES_PASSWORD",
-            "POSTGRES_DB",
-            "POSTGRES_CLINICAL_ALERTS_TABLE",
-            "VECTOR_TABLE_NAME",
-            "OLLAMA_HOST",
-            "MEDICAL_EMBEDDING_MODEL",
-            "LLM_MODEL",
-        )
-    }
+    env = dict.fromkeys(DATABASE_KEYS + AI_KEYS, "synthetic")
     with (
         patch("dotenv.load_dotenv"),
         patch("os.getenv", side_effect=env.get),
@@ -61,7 +108,7 @@ def test_worker_without_kafka_and_legacy_startup(monkeypatch):
             "app.backend.services.process_alerts",
             SimpleNamespace(ProcessAlerts=processor),
         )
-        for name in ("KAFKA_BOOTSTRAP_SERVERS", "KAFKA_CONSUMER_TOPIC"):
+        for name in KAFKA_KEYS:
             with pytest.raises(ValueError, match=name):
                 load("app.backend.services.kafka_consumer")
             with pytest.raises(RuntimeError, match=name):
