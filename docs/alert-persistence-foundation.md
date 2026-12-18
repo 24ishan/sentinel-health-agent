@@ -2,9 +2,7 @@
 
 ## What is implemented
 
-Sentinel currently retrieves clinical context and generates advice before committing a warning or critical alert. If retrieval or inference fails, the reading can go unrecorded. FastAPI also initializes retrieval-augmented generation (RAG) before starting the Kafka consumer, so an initialization failure can prevent ingestion.
-
-The durable alternative stores each abnormal event before enrichment. The independent worker uses that same row for its lease, attempt count, retry schedule and final advice. **Both the durable coordinator and the worker remain inactive in the existing application.** Switching consumers is a separate Phase 9.1E decision.
+FastAPI serves database routes independently of optional RAG initialization. It starts neither worker. Standalone ingestion stores abnormal events before enrichment. The independent enrichment worker uses the same row for its lease, attempts, retry schedule and advice. Neither worker has been activated on application infrastructure. See [controlled startup](../README.md#6-controlled-startup-and-shutdown).
 
 ### Event identity
 
@@ -46,7 +44,7 @@ These checks enforce row validity. The enrichment store enforces transition orde
 
 ## Phase 9.1B standalone ingestion
 
-**The standalone ingestion service is tested but is not connected to the live Kafka pipeline.** The live consumer still calls the enrichment-first writer. The new service in `app/backend/services/alert_ingestion.py` uses the existing Phase 9.1A schema without schema changes or additional migrations.
+The ingestion worker uses `app/backend/services/alert_ingestion.py` for alert persistence. Durable rejection handling additionally requires the migration 002 schema.
 
 ### Deterministic validation
 
@@ -85,7 +83,7 @@ Persistence outcomes become final only after transaction exit. A lost commit res
 
 ## Phase 9.1C durable Kafka delivery
 
-**The new coordinator remains inactive.** FastAPI still uses the enrichment-first consumer. See [project state](PROJECT_STATE.md#immediate-roadmap) for current priorities and activation prerequisites.
+The standalone entry point is `python -m app.backend.ingestion_worker`. See [project state](PROJECT_STATE.md#immediate-roadmap) for current priorities and activation prerequisites.
 
 The new path provides **at-least-once delivery with idempotent PostgreSQL persistence**. A PostgreSQL transaction can commit before Kafka records the next offset. An interruption between those operations can replay a durable record. There is no end-to-end exactly-once guarantee.
 
@@ -236,4 +234,4 @@ An initial combined run crashed in asyncpg. Narrowing the fixture's module-cache
 
 ## Operational follow-up
 
-The live consumer's misleading shutdown warning remains unresolved. Error logging still needs sanitization to exclude raw payloads, patient details and credentials. See [project state](PROJECT_STATE.md) for current priorities.
+The legacy consumer's misleading shutdown warning remains unresolved. Error logging still needs sanitization to exclude raw payloads, patient details and credentials. See [project state](PROJECT_STATE.md) for current priorities.
