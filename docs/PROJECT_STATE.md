@@ -4,7 +4,9 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.2A — the revised [knowledge registry schema and typed contracts](knowledge-registry.md) passed independent review and received approval.** All 20 focused offline tests passed in 0.29 seconds and all 22 disposable PostgreSQL tests passed in 2.39 seconds. Ruff lint and formatting checks passed on the four registry Python files. Reservation, staging and publication operations remain future work. Live ingestion and retrieval remain unchanged.
+**Phase 10.2B — [registry reservations and retries](knowledge-registry.md#reservations-and-retries) are implemented locally for independent review.** All 23 focused offline tests passed in 0.30 seconds. Ruff lint and formatting checks passed on the three new Python files. Staging and publication remain future work. Live ingestion and retrieval remain unchanged.
+
+**Phase 10.2A — the revised [knowledge registry schema and typed contracts](knowledge-registry.md) passed independent review and were committed locally at `8ec7e23`.** All 20 focused offline tests passed in 0.29 seconds and all 22 disposable PostgreSQL tests passed in 2.39 seconds. Ruff lint and formatting checks passed on the four registry Python files.
 
 **Phase 10.1 — [offline document preparation](../README.md#offline-pdf-preparation)** passed independent patch review with no blocking defects at documentation checkpoint `ed362fb` and was committed locally as `d14a02d` on `feat/document-preparation`. All 16 focused offline tests and both focused Ruff checks passed. No Phase 10 hosted CI, merge or deployment is recorded.
 
@@ -39,10 +41,12 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. **Phase 10.2B** is the next checkpoint for concurrent index reservations, ownership and retry behavior.
+1. Independently review Phase 10.2B before planning safe staged-chunk reset and staging in Phase 10.2C.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Deployment and verification baseline
+
+Phase 10.2B passed all 8 reservation tests in 4.75 seconds on disposable PostgreSQL 17.8 with a fresh registry ORM schema. The fixture verified container ownership, random loopback binding, generated credentials, tmpfs storage and cleanup. Lost acknowledgment was simulated after commit. No live migration, application database, real corpus, model or deployment was exercised.
 
 On the existing application database, **migrations 001 and 002 are applied and verified. Do not rerun either migration.** Fresh ORM schema creation and disposable integration runs do not establish deployment status. Consult the [migration and recovery notes](alert-persistence-foundation.md#deployment-and-recovery) before planning any database work.
 

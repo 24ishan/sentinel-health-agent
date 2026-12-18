@@ -1,15 +1,34 @@
-# Knowledge registry schema
+# Knowledge registry
 
 [RegistryBase](../app/vector_db/registry_models.py) owns separate PostgreSQL metadata. [Migration 003](../migrations/003_knowledge_registry.sql) defines the same four tables and identity guards in a single transaction. Both require pgvector to be installed already. Neither path runs from `init_db.py`, application startup, upload or retrieval. The migration does not read or alter legacy vectors or alert tables.
 
 ## Identity and configuration
 
 - **Document** — supply the same UUID on every retry and replacement. The display name can change. A filename or digest cannot establish logical ownership.
-- **Revision** — a document UUID and the SHA-256 of the PDF bytes identify a revision. A second document may use the same content. The first insert records the original PDF basename in `source_name` and a timezone-aware `created_at` defaulting to PostgreSQL `now()`. A trigger rejects revision updates. For a retry or rename, future writers must reuse the existing revision on conflict and preserve both fields. The name is provenance only.
+- **Revision** — a document UUID and the SHA-256 of the PDF bytes identify a revision. A second document may use the same content. The first insert records the original PDF basename in `source_name` and a timezone-aware `created_at` defaulting to PostgreSQL `now()`. A trigger rejects revision updates. Retries and renames reuse the existing revision and preserve both fields. The name is provenance only.
 - **Index** — a revision and configuration SHA-256 identify an indexing version. An update trigger freezes the index UUID, document and revision IDs, canonical configuration and digest, and expected chunk and page counts. Lifecycle state, attempts, token, lease expiry and captured generation remain available for guarded updates. Composite foreign keys tie the index to its revision's document and the active pointer to an index of that same document.
 - **Chunk** — the primary key is the index UUID and zero-based ordinal. Page numbers start at one. The exclusive end offset minus the start offset must equal the content length in characters. Each embedding has 768 dimensions.
 
 Use [IndexConfiguration](../app/vector_db/registry_contracts.py) to produce compact, recursively key-sorted JSON encoded as UTF-8. It includes the preparation version, size and overlap, parser name and version, embedding provider, model name, resolved lowercase SHA-256 digest and dimension. Preserve the exact text for hashing. The database checks its digest, required keys, model digest format and dimension. The typed contract supplies canonical serialization and validates inputs. No model is contacted or authenticated. Equal vector dimensions alone do not establish compatibility.
+
+## Reservations and retries
+
+Construct [RegistryReservations](../app/vector_db/registry_reservations.py) with an async SQLAlchemy session factory using PostgreSQL READ COMMITTED. All callers should use the same policy. The defaults are `lease_seconds=300` and `max_attempts=3`, including the first grant. Both settings require positive 32-bit integers. The database stores attempts and lease expiry. The budget belongs to the service.
+
+`await service.reserve(document_id, prepared, config)` validates preparation settings, manifest counts and chunk positions before opening a transaction. The caller supplies trusted preparation output and parser/model identities. The service does not reread PDF bytes or authenticate these identities. It seeds the display name from the original basename, locks the document before the index and uses conflict-safe inserts with separate lookups. It captures the current generation only on initial insertion.
+
+| Reservation status | Effect |
+| --- | --- |
+| `ACQUIRED` | Only this result carries a lease with a fresh UUID token, index ID, attempt, captured generation and database expiry. |
+| `IN_PROGRESS` | An unexpired owner retains the attempt, even on explicit retry. |
+| `ALREADY_ACTIVE`, `COMPLETED_INACTIVE` | The index is ready. The active pointer stays unchanged. |
+| `RETRY_REQUIRED` | A failed or expired attempt has budget left. Only `retry=True` grants another attempt. |
+| `EXHAUSTED` | No further attempts under the configured budget. |
+| `CONFLICT` | Canonical configuration or counts disagree, an unfinished index is active, or its captured generation is stale. |
+
+Database errors propagate. If commit acknowledgment is uncertain, replay the original identity and inputs with the default `retry=False`. A committed live lease stays unavailable to the replayer until expiry. No token is recovered. Retrying never refreshes the captured generation or deletes staged chunks. Safe handling of earlier chunks remains future work.
+
+`await service.mark_failed(lease)` locks the index and then checks PostgreSQL wall time, attempt, status and token in the update. Success clears ownership and returns true. Lost or expired ownership returns false. Neither operation writes chunks or changes the active pointer.
 
 ## Boundaries for future writers
 
@@ -18,6 +37,8 @@ Attempts start at one. `RESERVED` and `STAGING` require both an ownership token 
 A new document starts at generation zero without an active index. A guard rejects document ID changes, generation decreases, jumps larger than one and active pointer changes without an increment. A future publisher must check ownership, eligibility, exact chunk coverage and the captured generation before switching the pointer and incrementing the generation in one atomic operation. Every explicit replacement or rollback must increment it, even when returning to an earlier index. This prevents a stale writer from relying on a pointer that has changed away and back. The schema alone does not enforce that the target is ready or perform that comparison.
 
 ## Verification
+
+The [offline reservation tests](../tests/unit/test_registry_reservations.py) cover validation and simulate conflicting metadata after a fingerprint match. The [disposable reservation suite](../tests/integration/test_registry_reservations_postgres.py) uses a fresh registry ORM schema, synthetic inputs and independent connections. It observes blocking during duplicate requests, retry races and a failure write waiting past expiry. A test wrapper raises after a genuine commit to simulate a lost acknowledgment. Actual network failures and process crashes remain untested.
 
 The [offline tests](../tests/unit/test_knowledge_registry.py) use synthetic identities and compile DDL without connecting to PostgreSQL. Run with `PYTHON_DOTENV_DISABLED=1 python -m pytest -q tests/unit/test_knowledge_registry.py`.
 

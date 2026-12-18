@@ -160,6 +160,7 @@ sentinel-health-agent/
 │       ├── document_preparation.py    # Offline PDF preparation
 │       ├── registry_contracts.py      # Revision identity and indexing configuration
 │       ├── registry_models.py         # Separate knowledge registry metadata
+│       ├── registry_reservations.py   # Explicit reservations, retries and failure fencing
 │       ├── ingest_pdf.py              # PostgresRAGManager — PDF → pgvector pipeline
 │       └── data/
 │           └── tachycardia_1.pdf      # Sample clinical knowledge PDF
@@ -190,7 +191,7 @@ Run the synthetic tests with `PYTHON_DOTENV_DISABLED=1 python -m pytest -q tests
 
 The [ORM models](app/backend/models.py) define four application tables for fresh installations. The RAG service manages the knowledge store separately.
 
-The [knowledge registry](docs/knowledge-registry.md) defines a separate schema for documents, revisions, indexing versions and chunks. It is outside application initialization and the live ingestion and retrieval paths.
+The [knowledge registry](docs/knowledge-registry.md) defines a separate schema for documents, revisions, indexing versions and chunks. Its asynchronous reservation service accepts an injected session factory. Both remain outside application initialization and the live ingestion and retrieval paths.
 
 | Table | Purpose |
 | --- | --- |
