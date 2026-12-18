@@ -158,11 +158,13 @@ sentinel-health-agent/
 │   │   └── retry.py                   # Async retry with exponential backoff + jitter
 │   └── vector_db/
 │       ├── document_preparation.py    # Offline PDF preparation
+│       ├── registry_contracts.py      # Revision identity and indexing configuration
+│       ├── registry_models.py         # Separate knowledge registry metadata
 │       ├── ingest_pdf.py              # PostgresRAGManager — PDF → pgvector pipeline
 │       └── data/
 │           └── tachycardia_1.pdf      # Sample clinical knowledge PDF
 ├── docs/                              # Project state and persistence contracts
-├── migrations/                        # Reviewed SQL migrations
+├── migrations/                        # SQL migrations
 ├── tests/                             # Unit and opt-in integration suites
 ├── simulator.py                       # Kafka vitals producer (round-robin)
 ├── init_db.py                         # DB schema setup
@@ -187,6 +189,8 @@ Run the synthetic tests with `PYTHON_DOTENV_DISABLED=1 python -m pytest -q tests
 ## 🗄️ Database Schema
 
 The [ORM models](app/backend/models.py) define four application tables for fresh installations. The RAG service manages the knowledge store separately.
+
+The [knowledge registry](docs/knowledge-registry.md) defines a separate schema for documents, revisions, indexing versions and chunks. It is outside application initialization and the live ingestion and retrieval paths.
 
 | Table | Purpose |
 | --- | --- |
@@ -242,7 +246,7 @@ For a verified new database, enable pgvector and create the four ORM tables, inc
 python init_db.py
 ```
 
-`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has both migration schemas.
+`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has the schemas from migrations 001 and 002.
 
 ### 6. Controlled startup and shutdown
 

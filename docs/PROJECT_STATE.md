@@ -4,9 +4,9 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.1 — [offline document preparation](../README.md#offline-pdf-preparation) is implemented locally and passed independent patch review with no blocking defects.** All 16 focused offline tests passed. Ruff lint and format checks passed on both new Python files. Live ingestion and retrieval remain unchanged.
+**Phase 10.2A — the revised [knowledge registry schema and typed contracts](knowledge-registry.md) passed independent review and received approval.** All 20 focused offline tests passed in 0.29 seconds and all 22 disposable PostgreSQL tests passed in 2.39 seconds. Ruff lint and formatting checks passed on the four registry Python files. Reservation, staging and publication operations remain future work. Live ingestion and retrieval remain unchanged.
 
-At review, the patch was unstaged and uncommitted on `feat/document-preparation` at documentation checkpoint `ed362fb`. The module and test file were untracked. Verification covers the local patch only. No Phase 10.1 hosted CI, merge or deployment is recorded.
+**Phase 10.1 — [offline document preparation](../README.md#offline-pdf-preparation)** passed independent patch review with no blocking defects at documentation checkpoint `ed362fb` and was committed locally as `d14a02d` on `feat/document-preparation`. All 16 focused offline tests and both focused Ruff checks passed. No Phase 10 hosted CI, merge or deployment is recorded.
 
 **Phase 9.1A–E is complete.** [PR #20](https://github.com/24ishan/sentinel-health-agent/pull/20) merged controlled alert activation into `main` at `841c42b`. [Hosted CI run #8](https://github.com/24ishan/sentinel-health-agent/actions/runs/50256181212) succeeded on the push to `main` at that commit.
 
@@ -39,12 +39,14 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Design the Phase 10.2 document registry and atomic publication of completed versions. Preserve the existing embeddings and keep incomplete versions out of retrieval.
+1. **Phase 10.2B** is the next checkpoint for concurrent index reservations, ownership and retry behavior.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Deployment and verification baseline
 
-On the existing application database, **both migration schemas are applied and verified. Do not rerun either migration.** Fresh ORM schema creation and disposable integration runs do not establish deployment status. Consult the [migration and recovery notes](alert-persistence-foundation.md#deployment-and-recovery) before planning any database work.
+On the existing application database, **migrations 001 and 002 are applied and verified. Do not rerun either migration.** Fresh ORM schema creation and disposable integration runs do not establish deployment status. Consult the [migration and recovery notes](alert-persistence-foundation.md#deployment-and-recovery) before planning any database work.
+
+**Migration 003 was exercised only on disposable PostgreSQL 17.8.** After correcting an ORM numeric default discrepancy, all 22 registry integration tests passed in 2.39 seconds. Fresh ORM and migration schemas matched. Checks covered constraints, identity guards, rollback and preservation of three synthetic legacy rows. The fixture verified unique container ownership, tmpfs-only data storage, a random loopback port, generated credentials and cleanup. No application database, legacy corpus or model was accessed. This run does not verify live data or deployment.
 
 E6 ended with 2 patients, 2 histories, 129 legacy alerts, one completed alert, one durable rejection, 473 embeddings and zero queued jobs. The controlled group was empty at offset 4 with zero lag. This records a local exercise only.
 
