@@ -157,6 +157,7 @@ sentinel-health-agent/
 │   │   ├── config.py                  # Env config with required/optional validation
 │   │   └── retry.py                   # Async retry with exponential backoff + jitter
 │   └── vector_db/
+│       ├── document_preparation.py    # Offline PDF preparation
 │       ├── ingest_pdf.py              # PostgresRAGManager — PDF → pgvector pipeline
 │       └── data/
 │           └── tachycardia_1.pdf      # Sample clinical knowledge PDF
@@ -172,6 +173,16 @@ sentinel-health-agent/
 ```
 
 ---
+
+## Offline PDF preparation
+
+[`document_preparation.py`](app/vector_db/document_preparation.py) works independently of upload, retrieval, models and storage. Pass `PdfSource(path, source_name)` with a local `Path` and the original filename. `prepare_pdf` hashes and parses one byte snapshot. Neither the SHA-256 digest nor the filename identifies a logical document.
+
+Preparation version 1 uses strict pypdf parsing and fixed windows of 1,000 characters with 100 characters of overlap by default. `PreparationConfig` records both settings and the version on each prepared document. Windows can split words and differ from the live recursive splitter. Pages start at 1 and include blank pages. Chunk ordinals start at 0 across the document. Offsets are zero-based Python string slices `[start:end]` in each page's extracted text. Whitespace-only windows are omitted. There is no OCR.
+
+`prepare_batch` accepts up to 16 inputs and raises `ValueError` before opening files if the batch exceeds that limit. It returns one `PreparedDocument` or `PreparationFailure` per input in order, including duplicates. Unreadable files, invalid names, parser failures, encryption, empty extraction and limit violations produce per-file failures. Each PDF is limited to 16 MiB and 4,096 windows totaling at most 4 million characters including overlap. These limits do not bound the parser's internal memory use or runtime.
+
+Run the synthetic tests with `PYTHON_DOTENV_DISABLED=1 python -m pytest -q tests/unit/test_document_preparation.py`.
 
 ## 🗄️ Database Schema
 

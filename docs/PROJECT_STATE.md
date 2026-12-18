@@ -4,6 +4,10 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
+**Phase 10.1 — [offline document preparation](../README.md#offline-pdf-preparation) is implemented locally and passed independent patch review with no blocking defects.** All 16 focused offline tests passed. Ruff lint and format checks passed on both new Python files. Live ingestion and retrieval remain unchanged.
+
+At review, the patch was unstaged and uncommitted on `feat/document-preparation` at documentation checkpoint `ed362fb`. The module and test file were untracked. Verification covers the local patch only. No Phase 10.1 hosted CI, merge or deployment is recorded.
+
 **Phase 9.1A–E is complete.** [PR #20](https://github.com/24ishan/sentinel-health-agent/pull/20) merged controlled alert activation into `main` at `841c42b`. [Hosted CI run #8](https://github.com/24ishan/sentinel-health-agent/actions/runs/50256181212) succeeded on the push to `main` at that commit.
 
 Controlled local activation and shutdown were verified on 18 December 2026 at `4ec48cc`. That exercise covered synthetic data on local infrastructure. Wider deployment remains unverified.
@@ -35,7 +39,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Review the proposed Phase 10.1 document preparation scope before implementation.
+1. Design the Phase 10.2 document registry and atomic publication of completed versions. Preserve the existing embeddings and keep incomplete versions out of retrieval.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Deployment and verification baseline
