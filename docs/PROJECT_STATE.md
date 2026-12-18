@@ -4,7 +4,7 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.2B — [registry reservations and retries](knowledge-registry.md#reservations-and-retries) are implemented locally for independent review.** All 23 focused offline tests passed in 0.30 seconds. Ruff lint and formatting checks passed on the three new Python files. Staging and publication remain future work. Live ingestion and retrieval remain unchanged.
+**Phase 10.2B — [registry reservations and retries](knowledge-registry.md#reservations-and-retries) passed independent review and received approval.** The implementation was committed locally as `bcca529`. All 23 focused offline tests passed in 0.30 seconds and all 8 disposable PostgreSQL tests passed in 4.75 seconds. Ruff lint and formatting checks passed on the three new Python files. Staging and publication remain future work. Live ingestion and retrieval remain unchanged.
 
 **Phase 10.2A — the revised [knowledge registry schema and typed contracts](knowledge-registry.md) passed independent review and were committed locally at `8ec7e23`.** All 20 focused offline tests passed in 0.29 seconds and all 22 disposable PostgreSQL tests passed in 2.39 seconds. Ruff lint and formatting checks passed on the four registry Python files.
 
@@ -41,7 +41,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Independently review Phase 10.2B before planning safe staged-chunk reset and staging in Phase 10.2C.
+1. **Phase 10.2C** is the next checkpoint for safely resetting and staging chunks.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Deployment and verification baseline
