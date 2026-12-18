@@ -6,58 +6,42 @@ All routes are registered on `router`; `main.py` mounts it via
 `app.include_router(core_router.router)`.
 """
 
+import asyncio
 import os
 import shutil
 import uuid
 from datetime import datetime, timezone
+from importlib import import_module
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app import setup_logging
-from app.backend.database import engine
 from app.backend.schemas import ClinicalAlertResponse, UploadResponse
 from app.backend.services.history import AlertHistory
-from app.utils.config import OLLAMA_HOST, VECTOR_TABLE_NAME
-from app.vector_db.ingest_pdf import PostgresRAGManager
 
 logger = setup_logging()
 
 router = APIRouter(tags=["Core"])
 
 
-# ---------------------------------------------------------------------------
-# Helper — runs in a FastAPI background task after a PDF upload
-# ---------------------------------------------------------------------------
+DB_TIMEOUT = 3.0
+RAG_PROBE_TIMEOUT = 16.0
+INDEX_SETUP_TIMEOUT = 15.0
 
 
-async def _run_indexing(file_path: str) -> None:
-    """
-    Index a PDF file into the vector store, then clean up the temp file.
-
-    This function is intentionally module-level (not a closure) so it can
-    be tested in isolation and avoids capturing references to request state.
-
-    Args:
-        file_path: Absolute or relative path to the temporary PDF file.
-    """
+async def _run_indexing(manager, file_path: str) -> None:
     try:
-        rag_manager = await PostgresRAGManager.create(
-            engine, VECTOR_TABLE_NAME, OLLAMA_HOST
-        )
-        await rag_manager.index_file(file_path)
-    except Exception as exc:
-        logger.error(
-            f"Background indexing failed for {file_path}: {exc}", exc_info=True
-        )
+        result = await manager.index_file(file_path)
+        if result["status"] == "failed":
+            logger.error("Background indexing failed")
+    except Exception:
+        logger.error("Background indexing failed")
     finally:
         if os.path.exists(file_path):
             os.remove(file_path)
-
-
-# ---------------------------------------------------------------------------
-# Routes
-# ---------------------------------------------------------------------------
 
 
 @router.get("/")
@@ -68,23 +52,45 @@ async def status():
 
 @router.get("/health")
 async def health_check(request: Request):
-    """Comprehensive health check including Kafka consumer state."""
-    kafka_svc = request.app.state.kafka_service
-    return {
-        "status": "healthy",
-        "kafka_connected": kafka_svc.is_connected,
-        "kafka_task_running": kafka_svc.is_running,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
+    """Readiness of this API and its database only."""
+    try:
+        async with asyncio.timeout(DB_TIMEOUT):
+            async with request.app.state.session_factory() as session:
+                await session.execute(text("SELECT 1"))
+        ready = True
+    except Exception:
+        logger.warning("API database check failed")
+        ready = False
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={
+            "status": "healthy" if ready else "unhealthy",
+            "api_ready": ready,
+            "database_connected": ready,
+            "kafka_connected": None,
+            "kafka_task_running": None,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+    )
 
 
 @router.get("/health/rag")
 async def rag_health_check(request: Request):
-    """Health check specifically for the RAG service."""
-    rag_service = request.app.state.rag_service
-    if rag_service is None:
-        return {"status": "unhealthy", "error": "RAG service not initialised"}
-    return await rag_service.health_check()
+    state = request.app.state
+    if state.rag_service is None:
+        report = {"status": state.rag_status}
+    else:
+        try:
+            async with asyncio.timeout(RAG_PROBE_TIMEOUT):
+                report = await state.rag_service.health_check()
+        except Exception:
+            logger.warning("API RAG probe failed")
+            report = {"status": "unhealthy"}
+    return {
+        **report,
+        "initialization": state.rag_status,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 @router.get("/history", response_model=List[ClinicalAlertResponse])
@@ -101,31 +107,46 @@ async def get_alert_history(
 
 @router.post("/upload", response_model=UploadResponse)
 async def upload_document(
+    request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
 ) -> UploadResponse:
     """
     Upload a PDF file for medical knowledge indexing.
 
-    The file is saved to a temporary path then indexed asynchronously
-    in a background task so the HTTP response returns immediately.
+    Confirm indexing dependencies before scheduling the PDF. The response
+    acknowledges acceptance only. Parsing and indexing run in the background.
     """
     if not file.filename or not file.filename.endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
-    temp_id = str(uuid.uuid4())
-    temp_path = f"temp_{temp_id}_{file.filename}"
+    # Indexing can bootstrap a missing table and needs embeddings, not chat.
+    try:
+        from app.utils.config import OLLAMA_HOST, VECTOR_TABLE_NAME
 
+        async with asyncio.timeout(INDEX_SETUP_TIMEOUT):
+            module = await asyncio.to_thread(import_module, "app.vector_db.ingest_pdf")
+            manager = await module.PostgresRAGManager.create(
+                request.app.state.engine, VECTOR_TABLE_NAME, OLLAMA_HOST
+            )
+    except Exception:
+        logger.warning("PDF indexing unavailable")
+        raise HTTPException(status_code=503, detail="Indexing unavailable") from None
+
+    temp_id = str(uuid.uuid4())
+    # The indexer uses the basename as chunk source metadata.
+    temp_path = f"temp_{temp_id}_{os.path.basename(file.filename)}"
     try:
         with open(temp_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)  # type: ignore[arg-type]
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to save file: {exc}")
+            shutil.copyfileobj(file.file, buffer)
+    except OSError:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+        raise HTTPException(status_code=500, detail="Failed to save file") from None
 
-    background_tasks.add_task(_run_indexing, temp_path)
-
+    background_tasks.add_task(_run_indexing, manager, temp_path)
     return UploadResponse(
-        message=f"File '{file.filename}' uploaded successfully.",
-        status="Indexing started in background",
+        message=f"File '{file.filename}' accepted for background indexing.",
+        status="Indexing scheduled",
         job_id=temp_id,
     )

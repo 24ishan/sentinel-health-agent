@@ -60,3 +60,30 @@ def test_initialization_failure_is_sanitized_and_retryable(rag_class, caplog):
     assert rag.vector_store is store and rag.is_initialized
     assert "private" not in caplog.text
     assert all(record.exc_info is None for record in caplog.records)
+
+
+@pytest.mark.parametrize("outage", [None, "embedding", "vector", "llm"])
+def test_health_probes_dependencies_without_reinitializing(rag_class, outage, caplog):
+    rag = rag_class.__new__(rag_class)
+    rag.embeddings = Mock(aembed_query=AsyncMock(return_value=[0.1]))
+    rag.vector_store = Mock(asimilarity_search_by_vector=AsyncMock(return_value=[]))
+    rag.generate_once = AsyncMock(return_value="ok")
+    rag.initialize = AsyncMock()
+    probes = {
+        "embedding": rag.embeddings.aembed_query,
+        "vector": rag.vector_store.asimilarity_search_by_vector,
+        "llm": rag.generate_once,
+    }
+    if outage:
+        probes[outage].side_effect = ConnectionError("private")
+
+    report = asyncio.run(rag.health_check())
+    assert report["status"] == ("degraded" if outage else "healthy")
+    assert report["llm_model"] is (outage != "llm")
+    assert report["embedding_model"] is (outage != "embedding")
+    if outage == "embedding":
+        assert report["vector_store"] is None
+    else:
+        assert report["vector_store"] is (outage != "vector")
+    rag.initialize.assert_not_awaited()
+    assert "private" not in str(report) + caplog.text
