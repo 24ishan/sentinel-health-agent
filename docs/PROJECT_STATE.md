@@ -4,7 +4,9 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 9.1E6E — controlled local activation and shutdown verified on 18 December 2026. Branch review and merge remain pending.**
+**Phase 9.1A–E is complete.** [PR #20](https://github.com/24ishan/sentinel-health-agent/pull/20) merged controlled alert activation into `main` at `841c42b`. [Hosted CI run #8](https://github.com/24ishan/sentinel-health-agent/actions/runs/50256181212) succeeded on the push to `main` at that commit.
+
+Controlled local activation and shutdown were verified on 18 December 2026 at `4ec48cc`. That exercise covered synthetic data on local infrastructure. Wider deployment remains unverified.
 
 **AI-assisted development workflow — W1 through W5 complete.**
 
@@ -21,7 +23,7 @@ W3.2 verified a clean Python 3.11 installation, `pip check` and 221 passing unit
 - **9.1A** established stable event identities, alert enrichment state and readers that can display alerts while advice is unavailable.
 - **9.1B** added standalone validation and idempotent alert persistence without requiring retrieval or inference.
 - **9.1C** added durable rejection handling and a Kafka coordinator with manual acknowledgments, ordered partition processing and recovery tests. PR #17 merged this work.
-- **9.1D** adds the PostgreSQL enrichment store (D1, `48f1ed8`), independent advice generation (D2, `d5cb07b`) and bounded standalone worker (D3, `dcaa74b`). D4 verifies their interaction on fresh and migrated disposable databases. See the [worker contract](alert-persistence-foundation.md#phase-91d-durable-enrichment).
+- **9.1D** added the PostgreSQL enrichment store (D1, `48f1ed8`), independent advice generation (D2, `d5cb07b`) and bounded standalone worker (D3, `dcaa74b`). D4 verified their interaction on fresh and migrated disposable databases. PR #19 merged enrichment. See the [worker contract](alert-persistence-foundation.md#phase-91d-durable-enrichment).
 - **9.1E1–E4** covered architecture inspection, isolated configuration (`ab409fb`), independent FastAPI (`80421a8`) and standalone ingestion (`9fb0123`).
 - **9.1E5A** prepared explicit simulator configuration and the four-record demo (`f7b55ee`).
 - **9.1E5B** assembled FastAPI and both workers in a disposable integration scenario (`4ec48cc`).
@@ -33,8 +35,8 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Review `feat/controlled-alert-activation` against local `main` at `576bdf7`. Main includes the persistence and delivery work through 9.1D (PR #19 merged enrichment). The 9.1E runtime changes remain on the feature branch. Confirm hosted CI before merging.
-2. Keep broader Phase 9 closure separate from this local result. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
+1. Review the proposed Phase 10.1 document preparation scope before implementation.
+2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Deployment and verification baseline
 

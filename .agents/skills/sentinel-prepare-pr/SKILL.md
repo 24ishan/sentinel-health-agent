@@ -6,8 +6,9 @@ description: Draft a Sentinel Git checkpoint, pull request description or both f
 # Prepare a checkpoint or PR
 
 Follow [AGENTS.md](../../../AGENTS.md) and consult [project state](../../../docs/PROJECT_STATE.md).
-Return only the requested deliverables. Keep all commands that change state
-as proposals. Never stage, commit, push, open, edit or merge a PR automatically.
+Keep preparation read-only. Return the requested deliverables and any unresolved
+documentation findings. Propose state-changing commands only. Never edit files,
+stage, commit, push, open a PR, edit a PR or merge it.
 
 ## Establish the evidence
 
@@ -19,6 +20,19 @@ as proposals. Never stage, commit, push, open, edit or merge a PR automatically.
   results from hosted checks. Flag stale, missing or failed checks explicitly.
 - Preparation does not authorize running tests, starting infrastructure,
   changing branches or publishing anything.
+
+## Check documentation for every request
+
+- Compare the actual checkpoint or full PR diff with affected README sections,
+  subsystem contracts, examples, project state, instructions and skills.
+  Check for missing updates, contradictory claims and stale links. Unaffected
+  documentation needs no change.
+- Check merge claims against Git history and hosted checks against the matching
+  revision and event. Distinguish local tests, CI, activation and deployment.
+  Flag planned work described as complete and any lost evidence limitations.
+- Report unresolved issues with file references, the conflicting or missing
+  evidence and a proposed correction. Withhold a PR readiness recommendation
+  until the documentation issues are resolved. A provisional draft is allowed.
 
 ## Checkpoint only
 

@@ -33,7 +33,7 @@ $sentinel-prepare-pr Prepare a checkpoint and a PR draft against main.
 
 [Review](.agents/skills/sentinel-review/SKILL.md) is read-only.
 [Verification](.agents/skills/sentinel-verify/SKILL.md) requires separate approval for disposable integration tests.
-[Preparation](.agents/skills/sentinel-prepare-pr/SKILL.md) also accepts checkpoint-only or PR-only requests and proposes changes without staging or publishing them.
+[Preparation](.agents/skills/sentinel-prepare-pr/SKILL.md) checks documentation against the changes and verification evidence. It supports checkpoint-only and PR-only requests and reports gaps without editing, staging or publishing anything.
 
 ### CI and local verification
 
@@ -51,7 +51,7 @@ SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit --tb=s
 
 ## 🏗️ Architecture
 
-The feature branch implements three independent backend processes. Both workers ran against local application infrastructure during [controlled verification](docs/alert-persistence-foundation.md#controlled-activation-e6). All application processes were shut down afterward. [Project state](docs/PROJECT_STATE.md) tracks verification and deployment separately.
+The backend runs as three independent processes. FastAPI serves requests, the ingestion worker persists alerts and the enrichment worker generates advice. See [controlled local verification and shutdown](docs/alert-persistence-foundation.md#controlled-activation-e6) and [project state](docs/PROJECT_STATE.md) for deployment status and evidence limits.
 
 ```text
 Simulator → Kafka → ingestion worker → PostgreSQL ← enrichment worker → pgvector + Ollama
