@@ -4,7 +4,9 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.2B — [registry reservations and retries](knowledge-registry.md#reservations-and-retries) passed independent review and received approval.** The implementation was committed locally as `bcca529`. All 23 focused offline tests passed in 0.30 seconds and all 8 disposable PostgreSQL tests passed in 4.75 seconds. Ruff lint and formatting checks passed on the three new Python files. Staging and publication remain future work. Live ingestion and retrieval remain unchanged.
+**Phase 10.2C — [chunk staging, lease renewal and completeness checks](knowledge-registry.md#chunk-staging-and-lease-renewal) passed independent review and received approval.** All 32 focused offline tests passed in 0.32 seconds and all 16 disposable PostgreSQL tests passed in 8.80 seconds. Ruff lint and formatting checks passed on the three new Python files. Publication remains future work. Live ingestion and retrieval remain unchanged.
+
+**Phase 10.2B — [registry reservations and retries](knowledge-registry.md#reservations-and-retries) passed independent review and received approval.** The implementation was committed locally as `bcca529`. All 23 focused offline tests passed in 0.30 seconds and all 8 disposable PostgreSQL tests passed in 4.75 seconds. Ruff lint and formatting checks passed on the three new Python files.
 
 **Phase 10.2A — the revised [knowledge registry schema and typed contracts](knowledge-registry.md) passed independent review and were committed locally at `8ec7e23`.** All 20 focused offline tests passed in 0.29 seconds and all 22 disposable PostgreSQL tests passed in 2.39 seconds. Ruff lint and formatting checks passed on the four registry Python files.
 
@@ -41,10 +43,12 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. **Phase 10.2C** is the next checkpoint for safely resetting and staging chunks.
+1. **Phase 10.2D** is the next checkpoint for atomic publication.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Deployment and verification baseline
+
+Phase 10.2C passed all 16 staging tests in 8.80 seconds on disposable PostgreSQL 17.8 using a fresh ORM schema, synthetic manifests and supplied vectors. The fixture verified container ownership, tmpfs-only storage, a random loopback port and cleanup. Tests included lease expiry during blocked renewal and reset. No migration, application data, real PDF, model, publication or live reader was exercised. Completeness does not establish embedding provenance or retrieval quality.
 
 Phase 10.2B passed all 8 reservation tests in 4.75 seconds on disposable PostgreSQL 17.8 with a fresh registry ORM schema. The fixture verified container ownership, random loopback binding, generated credentials, tmpfs storage and cleanup. Lost acknowledgment was simulated after commit. No live migration, application database, real corpus, model or deployment was exercised.
 

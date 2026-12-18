@@ -26,9 +26,22 @@ Construct [RegistryReservations](../app/vector_db/registry_reservations.py) with
 | `EXHAUSTED` | No further attempts under the configured budget. |
 | `CONFLICT` | Canonical configuration or counts disagree, an unfinished index is active, or its captured generation is stale. |
 
-Database errors propagate. If commit acknowledgment is uncertain, replay the original identity and inputs with the default `retry=False`. A committed live lease stays unavailable to the replayer until expiry. No token is recovered. Retrying never refreshes the captured generation or deletes staged chunks. Safe handling of earlier chunks remains future work.
+Database errors propagate. If commit acknowledgment is uncertain, replay the original identity and inputs with the default `retry=False`. A committed live lease stays unavailable to the replayer until expiry. No token is recovered. Retrying never refreshes the captured generation or deletes staged chunks. Only beginning staging for the new attempt resets its earlier chunks.
 
 `await service.mark_failed(lease)` locks the index and then checks PostgreSQL wall time, attempt, status and token in the update. Success clears ownership and returns true. Lost or expired ownership returns false. Neither operation writes chunks or changes the active pointer.
+
+## Chunk staging and lease renewal
+
+After an `ACQUIRED` result, construct `StagingTarget(document_id, result.revision_id, result.lease, prepared, config)`. Use [RegistryStaging](../app/vector_db/registry_staging.py) with the same session factory and lease policy as reservations. Each operation locks the document before the index, rejects active indexes and stale generations, then checks the token, attempt and PostgreSQL clock after locking. The revision digest, canonical configuration, fingerprint and expected counts must agree. A final ownership check inside the transaction catches expiry during chunk operations.
+
+| Async operation | Contract |
+| --- | --- |
+| `begin(target)` | For a valid `RESERVED` attempt, delete only this index's earlier chunks and transition to `STAGING` atomically. Repeating it in `STAGING` preserves work. |
+| `store_batch(target, items)` | In `STAGING`, accept 1–32 pairs of prepared chunk and supplied embedding. Require 768 finite coordinates and a nonzero vector after float32 conversion. Return the number of new ordinals. Exact replays insert nothing. Content, provenance or vector conflicts abort the whole batch. |
+| `verify_complete(target)` | In `STAGING`, compare the ordered rows against every expected ordinal, page, offset and text value. Missing, extra, incorrect or zero-vector rows return false. Success leaves the index in `STAGING`. |
+| `renew(target)` | Return an updated lease for the same live reserved or staging attempt. Use the later of the current expiry and database time plus the configured duration (default 300 seconds). Renewal is explicit. |
+
+Invalid inputs raise validation errors. `ChunkConflict` signals conflicting data and `StagingRejected` signals a rejected registry identity, owner or state. Database failures propagate. The service trusts the supplied preparation output and vector origin. It cannot reconstruct the PDF from a digest or verify that a model produced the embeddings. Completeness applies to the supplied manifest at check time. A future publisher must recheck it under lock.
 
 ## Boundaries for future writers
 
@@ -37,6 +50,8 @@ Attempts start at one. `RESERVED` and `STAGING` require both an ownership token 
 A new document starts at generation zero without an active index. A guard rejects document ID changes, generation decreases, jumps larger than one and active pointer changes without an increment. A future publisher must check ownership, eligibility, exact chunk coverage and the captured generation before switching the pointer and incrementing the generation in one atomic operation. Every explicit replacement or rollback must increment it, even when returning to an earlier index. This prevents a stale writer from relying on a pointer that has changed away and back. The schema alone does not enforce that the target is ready or perform that comparison.
 
 ## Verification
+
+The [offline staging tests](../tests/unit/test_registry_staging.py) check input limits and float32 validation before database access. The [disposable staging suite](../tests/integration/test_registry_staging_postgres.py) uses synthetic manifests and vectors on the reservation fixture's fresh ORM schema. It covers reset isolation, duplicate begin, replay and batch rollback, protected indexes, manifest discrepancies, renewal and expiry during index and chunk lock waits. It does not exercise publication or live readers.
 
 The [offline reservation tests](../tests/unit/test_registry_reservations.py) cover validation and simulate conflicting metadata after a fingerprint match. The [disposable reservation suite](../tests/integration/test_registry_reservations_postgres.py) uses a fresh registry ORM schema, synthetic inputs and independent connections. It observes blocking during duplicate requests, retry races and a failure write waiting past expiry. A test wrapper raises after a genuine commit to simulate a lost acknowledgment. Actual network failures and process crashes remain untested.
 
