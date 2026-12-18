@@ -1,10 +1,11 @@
 """Load startup modules with synthetic settings and no application resources."""
 
+import asyncio
 import sys
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -116,3 +117,48 @@ def test_worker_without_kafka_and_legacy_settings(monkeypatch):
         legacy = load("app.backend.services.kafka_consumer")
         assert legacy.KAFKA_BOOTSTRAP_SERVERS == "offline"
         assert legacy.KAFKA_CONSUMER_TOPIC == "offline"
+
+
+@pytest.mark.parametrize("missing", [None, *KAFKA_KEYS])
+def test_ingestion_requires_only_database_and_kafka(monkeypatch, missing):
+    env = dict.fromkeys(DATABASE_KEYS + KAFKA_KEYS, "synthetic")
+    if missing:
+        del env[missing]
+    for name in (
+        "fastapi",
+        "ollama",
+        "app.backend.services.rag_service",
+        "app.backend.services.kafka_consumer",
+        "app.backend.enrichment_worker",
+    ):
+        monkeypatch.setitem(sys.modules, name, None)
+
+    with (
+        patch("dotenv.load_dotenv"),
+        patch("os.getenv", side_effect=env.get),
+        patch("sqlalchemy.ext.asyncio.create_async_engine") as engine,
+    ):
+        entry = load("app.backend.ingestion_worker")
+        monkeypatch.setitem(sys.modules, "app.utils.config", load("app.utils.config"))
+        database = load("app.backend.database")
+        monkeypatch.setitem(sys.modules, "app.backend.database", database)
+        engine.return_value.dispose = AsyncMock()
+        stop = asyncio.Event()
+
+        def create(*args, **kwargs):
+            stop.set()
+            return SimpleNamespace(is_quiescent=True)
+
+        entry.KafkaDeliveryCoordinator = Mock(side_effect=create)
+        if missing:
+            with pytest.raises(entry.IngestionError):
+                asyncio.run(entry.run_worker(stop))
+            entry.KafkaDeliveryCoordinator.assert_not_called()
+        else:
+            asyncio.run(entry.run_worker(stop))
+            entry.KafkaDeliveryCoordinator.assert_called_once_with(
+                database.AsyncSessionLocal,
+                bootstrap_servers="synthetic",
+                topic="synthetic",
+            )
+            engine.return_value.dispose.assert_awaited_once()
