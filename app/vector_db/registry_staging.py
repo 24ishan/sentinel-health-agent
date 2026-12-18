@@ -109,6 +109,58 @@ def _owner(lease: IndexLease):
     )
 
 
+def _target_status(target: StagingTarget):
+    """Select only an index matching the immutable revision and configuration."""
+    i = _INDEXES.c
+    r = KnowledgeRevision.__table__.c
+    return (
+        select(i.status)
+        .select_from(_INDEXES.join(KnowledgeRevision.__table__, i.revision_id == r.id))
+        .where(
+            i.id == target.lease.index_id,
+            i.document_id == target.document_id,
+            r.id == target.revision_id,
+            r.document_id == target.document_id,
+            r.content_sha256 == target.prepared.content_sha256,
+            i.configuration == target.config.canonical_json(),
+            i.config_sha256 == target.config.fingerprint,
+            i.expected_pages == target.prepared.page_count,
+            i.expected_chunks == len(target.prepared.chunks),
+        )
+    )
+
+
+async def _chunk_rows(session: AsyncSession, index_id: UUID, count: int):
+    """Call only under the document and index locks. Hold rows through commit."""
+    c = _CHUNKS.c
+    rows = await session.execute(
+        select(
+            c.ordinal,
+            c.page_number,
+            c.start_offset,
+            c.end_offset,
+            c.content,
+            c.embedding != [0.0] * VECTOR_DIMENSION,
+        )
+        .where(c.index_id == index_id)
+        .order_by(c.ordinal)
+        .limit(count + 1)
+        .with_for_update(read=True)
+    )
+    return rows.all()
+
+
+async def _manifest_complete(session: AsyncSession, target: StagingTarget) -> bool:
+    expected = target.prepared.chunks
+    actual = await _chunk_rows(session, target.lease.index_id, len(expected))
+    return len(actual) == len(expected) and all(
+        nonzero and PreparedChunk(ordinal, page, start, end, content) == chunk
+        for (ordinal, page, start, end, content, nonzero), chunk in zip(
+            actual, expected, strict=True
+        )
+    )
+
+
 class RegistryStaging:
     def __init__(
         self,
@@ -127,7 +179,6 @@ class RegistryStaging:
     ) -> AsyncIterator[tuple[AsyncSession, IndexStatus]]:
         lease = target.lease
         d = KnowledgeDocument.__table__.c
-        r = KnowledgeRevision.__table__.c
         i = _INDEXES.c
         async with self._sessions.begin() as session:
             doc = (
@@ -154,22 +205,7 @@ class RegistryStaging:
                 raise StagingRejected("Index does not belong to document")
 
             # A lock-only wait can outlast the lease. Evaluate time in a new statement.
-            status = await session.scalar(
-                select(i.status)
-                .select_from(
-                    _INDEXES.join(KnowledgeRevision.__table__, i.revision_id == r.id)
-                )
-                .where(
-                    *_owner(lease),
-                    r.id == target.revision_id,
-                    r.document_id == target.document_id,
-                    r.content_sha256 == target.prepared.content_sha256,
-                    i.configuration == target.config.canonical_json(),
-                    i.config_sha256 == target.config.fingerprint,
-                    i.expected_pages == target.prepared.page_count,
-                    i.expected_chunks == len(target.prepared.chunks),
-                )
-            )
+            status = await session.scalar(_target_status(target).where(*_owner(lease)))
             if status is None or (not allow_reserved and status != IndexStatus.STAGING):
                 raise StagingRejected("Invalid owner, manifest or staging state")
             yield session, status
@@ -264,26 +300,5 @@ class RegistryStaging:
 
     async def verify_complete(self, target: StagingTarget) -> bool:
         """Compare the ordered manifest without changing publication state."""
-        c = _CHUNKS.c
-        expected = target.prepared.chunks
         async with self._owned(target) as (session, _):
-            rows = await session.execute(
-                select(
-                    c.ordinal,
-                    c.page_number,
-                    c.start_offset,
-                    c.end_offset,
-                    c.content,
-                    c.embedding != [0.0] * VECTOR_DIMENSION,
-                )
-                .where(c.index_id == target.lease.index_id)
-                .order_by(c.ordinal)
-                .limit(len(expected) + 1)
-            )
-            actual = rows.all()
-            return len(actual) == len(expected) and all(
-                nonzero and PreparedChunk(ordinal, page, start, end, content) == chunk
-                for (ordinal, page, start, end, content, nonzero), chunk in zip(
-                    actual, expected, strict=True
-                )
-            )
+            return await _manifest_complete(session, target)

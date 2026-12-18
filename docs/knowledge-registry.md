@@ -41,15 +41,27 @@ After an `ACQUIRED` result, construct `StagingTarget(document_id, result.revisio
 | `verify_complete(target)` | In `STAGING`, compare the ordered rows against every expected ordinal, page, offset and text value. Missing, extra, incorrect or zero-vector rows return false. Success leaves the index in `STAGING`. |
 | `renew(target)` | Return an updated lease for the same live reserved or staging attempt. Use the later of the current expiry and database time plus the configured duration (default 300 seconds). Renewal is explicit. |
 
-Invalid inputs raise validation errors. `ChunkConflict` signals conflicting data and `StagingRejected` signals a rejected registry identity, owner or state. Database failures propagate. The service trusts the supplied preparation output and vector origin. It cannot reconstruct the PDF from a digest or verify that a model produced the embeddings. Completeness applies to the supplied manifest at check time. A future publisher must recheck it under lock.
+Invalid inputs raise validation errors. `ChunkConflict` signals conflicting data and `StagingRejected` signals a rejected registry identity, owner or state. Database failures propagate. The service trusts the supplied preparation output and vector origin. It cannot reconstruct the PDF from a digest or verify that a model produced the embeddings. Completeness applies to the supplied manifest at check time.
 
-## Boundaries for future writers
+## Atomic publication and explicit activation
+
+Construct [RegistryPublication](../app/vector_db/registry_publication.py) with the same session factory. Both operations lock the document before the target index and hold shared locks on its chunks through transaction end. Each pointer change increments the generation once. Previously active indexes remain `READY` with their chunks and embeddings intact.
+
+- **First publication.** `await publisher.publish(target)` takes the staging target. It checks the revision, configuration, attempt, captured generation and live `STAGING` ownership. It repeats the exact manifest comparison from `verify_complete` inside this transaction. After any chunk lock wait it checks lease freshness again. Marking the index `READY`, clearing the lease and switching the pointer and generation commit together. Success returns `PUBLISHED` and the new generation.
+- **Activation or rollback.** `await publisher.activate(document_id, index_id, expected_generation)` requires a same-document `READY` index. It checks row count, contiguous ordinals, page bounds, offsets, nonblank content and nonzero vectors. Without a supplied manifest it cannot detect every change to text or provenance. A pointer change requires the exact current generation and returns `ACTIVATED`. Switching away and back advances the generation twice, so stale writers cannot rely on the pointer alone.
+- **Recovery.** After uncertain commit, replay the same request with its original inputs. Only a live staging owner can publish. For a matching completed attempt, publication replay checks identity and the exact manifest and returns the current generation with `ALREADY_ACTIVE` or `READY_INACTIVE`. It never reactivates an index. Cleared tokens cannot prove which caller committed. Activation of the current pointer returns `ALREADY_ACTIVE` without writing for the current generation or the immediately preceding one. Other stale requests are rejected. Never silently substitute a newer generation.
+
+Registry validation failures raise `PublicationRejected`. Database errors propagate. Failures before commit roll back both writes. Live retrieval still uses legacy storage.
+
+## Database safeguards
 
 Attempts start at one. `RESERVED` and `STAGING` require both an ownership token and a lease expiry. `READY` and `FAILED` require both fields to be null. These constraints describe row shape. They do not enforce transition order, lease freshness or completeness.
 
-A new document starts at generation zero without an active index. A guard rejects document ID changes, generation decreases, jumps larger than one and active pointer changes without an increment. A future publisher must check ownership, eligibility, exact chunk coverage and the captured generation before switching the pointer and incrementing the generation in one atomic operation. Every explicit replacement or rollback must increment it, even when returning to an earlier index. This prevents a stale writer from relying on a pointer that has changed away and back. The schema alone does not enforce that the target is ready or perform that comparison.
+A new document starts at generation zero without an active index. A guard rejects document ID changes, generation decreases, jumps larger than one and active pointer changes without an increment. The service enforces readiness and compares the expected generation. Direct SQL writers could bypass these service checks.
 
 ## Verification
+
+The [offline publication tests](../tests/unit/test_registry_publication.py) cover activation inputs and retained chunk structure. The [disposable publication suite](../tests/integration/test_registry_publication_postgres.py) exercises competing publishers, lease expiry during chunk locking, changes after successful staging verification, preservation of retained versions, rollback, stale generations and retry after simulated acknowledgment loss. It injects a database error after both writes to verify transactional rollback.
 
 The [offline staging tests](../tests/unit/test_registry_staging.py) check input limits and float32 validation before database access. The [disposable staging suite](../tests/integration/test_registry_staging_postgres.py) uses synthetic manifests and vectors on the reservation fixture's fresh ORM schema. It covers reset isolation, duplicate begin, replay and batch rollback, protected indexes, manifest discrepancies, renewal and expiry during index and chunk lock waits. It does not exercise publication or live readers.
 
