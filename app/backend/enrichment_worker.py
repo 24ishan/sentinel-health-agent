@@ -29,6 +29,9 @@ def _database():
 
 
 def _rag():
+    from app.utils.config import validate_enrichment_settings
+
+    validate_enrichment_settings()
     from app.backend.services.rag_service import MedicalRAG
 
     return MedicalRAG()

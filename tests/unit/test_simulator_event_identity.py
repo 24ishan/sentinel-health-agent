@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import datetime
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -68,7 +69,7 @@ def test_generated_readings_have_distinct_uuid4_ids(simulator):
 
 def test_producer_serializers_preserve_identity_on_resend(simulator):
     with patch.object(simulator, "KafkaProducer") as producer:
-        simulator.build_producer()
+        simulator.build_producer("offline.invalid:9092")
     config = producer.call_args.kwargs
     event = uuid4()
     reading = simulator.VitalsReading(**MEASUREMENTS, event_id=event)
@@ -79,3 +80,57 @@ def test_producer_serializers_preserve_identity_on_resend(simulator):
             **MEASUREMENTS,
             "event_id": str(event),
         }
+
+
+ARGS = [
+    "--bootstrap-servers",
+    "offline.invalid:9092",
+    "--topic",
+    "demo",
+    "--patient-id",
+    "synthetic-1",
+]
+
+
+@pytest.mark.parametrize("index", [0, 2, 4])
+def test_required_inputs_before_producer(simulator, index):
+    with patch.object(simulator, "KafkaProducer") as factory:
+        for replacement in ([], [ARGS[index], " "]):
+            with pytest.raises(SystemExit) as error:
+                simulator.run_simulator(ARGS[:index] + replacement + ARGS[index + 2 :])
+            assert error.value.code == 2
+        factory.assert_not_called()
+
+
+def test_demo_delivery(simulator):
+    with patch.object(simulator, "KafkaProducer") as factory:
+        simulator.run_simulator([*ARGS, "--demo"])
+    assert factory.call_args.kwargs["bootstrap_servers"] == ARGS[1]
+    assert factory.call_args.kwargs["acks"] == "all"
+    producer = factory.return_value
+    calls = producer.send.call_args_list
+    assert all(c.args == ("demo",) and c.kwargs["key"] == ARGS[-1] for c in calls)
+    normal, abnormal, replay, malformed = [c.kwargs["value"] for c in calls]
+    assert normal["status"] == "NORMAL" and normal["heart_rate"] == 75
+    assert abnormal["status"] == "CRITICAL" and abnormal["heart_rate"] == 135
+    assert abnormal == replay and normal["event_id"] != abnormal["event_id"]
+    for record in (normal, abnormal):
+        assert datetime.fromisoformat(record["timestamp"]).utcoffset() is not None
+        assert record["patient_id"] == ARGS[-1]
+    assert "event_id" not in malformed
+    assert producer.send.return_value.get.call_count == 4
+    producer.flush.assert_called_once_with(timeout=10)
+    producer.close.assert_called_once_with(timeout=10)
+
+
+@pytest.mark.parametrize("failure", ["delivery", "flush"])
+def test_demo_failure_still_closes(simulator, failure):
+    with patch.object(simulator, "KafkaProducer") as factory:
+        producer = factory.return_value
+        operation = (
+            producer.flush if failure == "flush" else producer.send.return_value.get
+        )
+        operation.side_effect = TimeoutError
+        with pytest.raises(TimeoutError):
+            simulator.run_simulator([*ARGS, "--demo"])
+        producer.close.assert_called_once_with(timeout=10)

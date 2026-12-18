@@ -87,23 +87,21 @@ class PostgresRAGManager:
 
         for attempt in range(1, max_retries + 1):
             try:
-                logger.info(
-                    f"Connecting to Ollama ({self.ollama_host})... "
-                    f"Attempt {attempt}/{max_retries}"
-                )
+                logger.info(f"Connecting to Ollama... Attempt {attempt}/{max_retries}")
                 embeddings = OllamaEmbeddings(
                     model=MEDICAL_EMBEDDING_MODEL,
                     base_url=self.ollama_host,
                 )
                 # Smoke-test the connection
-                embeddings.embed_query("test")
+                if not await embeddings.aembed_query("test"):
+                    raise RuntimeError("Empty embedding")
                 logger.info("✅ Ollama embeddings connection successful")
                 return embeddings
             except Exception as exc:
                 last_exc = exc
                 if attempt == max_retries:
                     logger.error(
-                        f"❌ Failed to connect to Ollama after {max_retries} attempts: {exc}"
+                        f"Failed to connect to Ollama after {max_retries} attempts"
                     )
                     break
                 logger.warning(
@@ -132,7 +130,7 @@ class PostgresRAGManager:
                     f"Table '{self.table_name}' already exists. Skipping creation."
                 )
             else:
-                logger.error(f"Unexpected error during table init: {exc}")
+                logger.error("Vector table setup failed")
                 raise
 
         self.vector_store = await PGVectorStore.create(
@@ -228,7 +226,7 @@ class PostgresRAGManager:
                 "message": f"Successfully indexed {len(chunks)} chunks",
             }
         except Exception as exc:
-            logger.error(f"Failed to index {file_name}: {exc}", exc_info=True)
+            logger.error("PDF indexing failed")
             return {"status": "failed", "chunks": 0, "error": str(exc)}
 
     # ── Search ────────────────────────────────────────────────────────────

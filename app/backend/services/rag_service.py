@@ -6,8 +6,7 @@ for generating clinical advice based on patient vitals (heart rate).
 """
 
 import asyncio
-import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from langchain_core.documents import Document
@@ -213,84 +212,35 @@ class MedicalRAG:
             raise
 
     async def health_check(self) -> dict:
-        """
-        Perform comprehensive health check.
-
-        Returns:
-            dict: Health status with component statuses
-        """
-        errors: list[str] = []
-        results = {}
+        """Probe live dependencies once without reinitializing or logging details."""
+        results = {"embedding_model": False, "vector_store": None, "llm_model": False}
+        try:
+            async with asyncio.timeout(5):
+                vector = await self.embeddings.aembed_query("test")
+                results["embedding_model"] = bool(vector)
+                if vector:
+                    results["vector_store"] = False
+                    store = await self._get_store()
+                    await store.asimilarity_search_by_vector(vector, k=1)
+                    results["vector_store"] = True
+        except Exception:
+            logger.warning("RAG retrieval probe failed")
 
         try:
-            # Test embeddings
-            start_time = time.time()
-            try:
-                test_embedding = await asyncio.to_thread(
-                    self.embeddings.embed_query, "test"
-                )
-                results["embedding_model"] = len(test_embedding) > 0
-                logger.debug(f"✅ Embeddings OK ({time.time() - start_time:.2f}s)")
-            except Exception as e:
-                results["embedding_model"] = False
-                errors.append(f"Embeddings: {str(e)}")
-                logger.error(f"❌ Embeddings failed: {e}")
+            async with asyncio.timeout(10):
+                results["llm_model"] = bool(await self.generate_once("Hello"))
+        except Exception:
+            logger.warning("RAG inference probe failed")
 
-            # Test vector store
-            start_time = time.time()
-            try:
-                if not self.is_initialized:
-                    await self.initialize()
-                store = await self._get_store()
-                results["vector_store"] = store is not None
-                logger.debug(f"✅ Vector store OK ({time.time() - start_time:.2f}s)")
-            except Exception as e:
-                results["vector_store"] = False
-                errors.append(f"Vector store: {str(e)}")
-                logger.error(f"❌ Vector store failed: {e}")
-
-            # Test LLM
-            start_time = time.time()
-            try:
-                response = await asyncio.wait_for(
-                    self._call_ollama_llm("Hello"), timeout=10.0
-                )
-                results["llm_model"] = bool(response)
-                logger.debug(f"✅ LLM OK ({time.time() - start_time:.2f}s)")
-            except asyncio.TimeoutError:
-                results["llm_model"] = False
-                errors.append("LLM: Timeout")
-                logger.error("❌ LLM timeout")
-            except Exception as e:
-                results["llm_model"] = False
-                errors.append(f"LLM: {str(e)}")
-                logger.error(f"❌ LLM failed: {e}")
-
-            # Determine status
-            all_ok = all(results.values())
-            status = (
-                "healthy"
-                if all_ok
-                else ("degraded" if any(results.values()) else "unhealthy")
-            )
-
-            health_report = {
-                "status": status,
-                **results,
-                "timestamp": datetime.now().isoformat(),
-                "errors": errors if errors else None,
-            }
-
-            logger.info(f"Health check: {status}")
-            return health_report
-
-        except Exception as e:
-            logger.error(f"Health check failed: {e}", exc_info=True)
-            return {
-                "status": "unhealthy",
-                "error": str(e),
-                "timestamp": datetime.now().isoformat(),
-            }
+        status = "healthy"
+        if not all(results.values()):
+            status = "degraded" if any(results.values()) else "unhealthy"
+        return {
+            "status": status,
+            **results,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "errors": [name for name, ok in results.items() if ok is False] or None,
+        }
 
     async def close(self) -> None:
         """Cleanup resources on shutdown."""

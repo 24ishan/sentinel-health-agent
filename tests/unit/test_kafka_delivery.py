@@ -470,6 +470,7 @@ def test_graceful_stop_drains_only_inflight_head(delivery):
         gate.set()
         assert await stopping
         await task
+        assert consumer.is_quiescent
         assert seen == [2] and broker.commits == [(A, 3)]
         assert broker.calls[-1][2:] == (False, False)
 
@@ -691,6 +692,7 @@ def test_stalled_revocation_cleanup_fails_without_reusing_capacity(delivery):
                 await asyncio.wait_for(task, timeout=1)
             assert not await consumer.stop()
             await until(lambda: broker.closed)
+            assert not consumer.is_quiescent
             assert seen == [1] and not broker.commits and not exited.is_set()
         finally:
             release.set()
@@ -862,10 +864,11 @@ def test_stuck_poll_shares_one_shutdown_deadline(delivery):
                     await task
                 assert not await consumer.stop()
             assert broker.polling and not broker.closed
+            assert not consumer.is_quiescent
         finally:
             broker.poll_gate.set()
-        await until(lambda: broker.closed)
-        assert broker.calls[-1][2:] == (False, False)
+        await until(lambda: consumer.is_quiescent)
+        assert broker.closed and broker.calls[-1][2:] == (False, False)
         assert not await consumer.stop()
 
     asyncio.run(scenario())

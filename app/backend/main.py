@@ -12,77 +12,82 @@ All business logic lives in dedicated modules:
   - app.backend.routers.*       → HTTP route handlers
 """
 
+import asyncio
 from contextlib import asynccontextmanager
+from importlib import import_module
 
 from fastapi import FastAPI
 
 from app import setup_logging
-from app.backend.database import AsyncSessionLocal, engine, validate_env_vars
-from app.backend.services.kafka_consumer import KafkaConsumerService
-from app.backend.services.process_alerts import ProcessAlerts
-from app.backend.services.rag_service import MedicalRAG
+from app.backend.database import AsyncSessionLocal, engine, validate_database_url
 from app.backend.routers import core as core_router
 from app.backend.routers import patients as patients_router
 from app.backend.routers import chatbot as chatbot_router
+from app.utils.config import validate_enrichment_settings
 
 logger = setup_logging()
+validate_database_url()
 
-# Validate required environment variables at startup (fail fast)
-try:
-    validate_env_vars()
-except RuntimeError as exc:
-    logger.critical(f"Configuration error: {exc}")
-    raise
+RAG_INIT_TIMEOUT = 30.0
+RAG_CLOSE_TIMEOUT = 15.0
+
+
+async def _close_rag(rag):
+    try:
+        async with asyncio.timeout(RAG_CLOSE_TIMEOUT):
+            await rag.close()
+    except Exception:
+        logger.error("API RAG cleanup failed")
+
+
+async def _initialize_rag(app: FastAPI) -> None:
+    """Publish only a fully initialized service. Failed setup needs a restart."""
+    rag = None
+    try:
+        async with asyncio.timeout(RAG_INIT_TIMEOUT):
+            validate_enrichment_settings()
+            # Offload cold imports only. Keep resource ownership on this loop.
+            module = await asyncio.to_thread(
+                import_module, "app.backend.services.rag_service"
+            )
+            rag = module.MedicalRAG()
+            await rag.initialize()
+        app.state.rag_service = rag
+        app.state.rag_status = "initialized"
+    except Exception:
+        logger.warning("API RAG unavailable")
+    finally:
+        if app.state.rag_service is None:
+            app.state.rag_status = "unavailable"
+            if rag is not None:
+                await _close_rag(rag)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """
-    FastAPI lifespan context manager.
-
-    Startup:
-      - Initialise the RAG (vector store + LLM) service
-      - Start the Kafka consumer background task
-      - Expose shared resources on app.state for routers
-
-    Shutdown:
-      - Stop the Kafka consumer gracefully
-      - Close the RAG engine connection pool
-      - Dispose the SQLAlchemy engine
-    """
-    logger.info("🚀 Starting Sentinel Health Agent...")
-
-    # ── RAG service ──────────────────────────────────────────────────────
-    rag_service = MedicalRAG()
-    try:
-        await rag_service.initialize()
-        logger.info("✅ RAG service initialised")
-    except Exception as exc:
-        logger.error(f"Failed to initialise RAG service: {exc}", exc_info=True)
-        raise
-
-    # ── Alert processor (injected with RAG to avoid double-init) ────────
-    process_alerts = ProcessAlerts(AsyncSessionLocal, rag_service)
-
-    # ── Kafka consumer ───────────────────────────────────────────────────
-    kafka_service = KafkaConsumerService(process_alerts)
-    await kafka_service.start()
-
-    # ── Expose shared state for routers ─────────────────────────────────
+    """Serve database routes immediately while optional AI initializes once."""
     app.state.session_factory = AsyncSessionLocal
-    app.state.rag_service = rag_service
-    app.state.kafka_service = kafka_service
     app.state.engine = engine
-    app.state.chatbot_graphs = {}  # session_id → compiled LangGraph
-
-    yield  # Application is running
-
-    # ── Graceful shutdown ────────────────────────────────────────────────
-    logger.info("🛑 Shutting down Sentinel Health Agent...")
-    await kafka_service.stop()
-    await rag_service.close()
-    await engine.dispose()
-    logger.info("✅ Shutdown complete")
+    app.state.chatbot_graphs = {}
+    app.state.rag_service = None
+    app.state.rag_status = "initializing"
+    try:
+        task = asyncio.create_task(_initialize_rag(app))
+        app.state.rag_task = task
+        try:
+            yield
+        finally:
+            # Do not interrupt cleanup of a failed initialization.
+            if app.state.rag_status == "initializing" and not task.cancelling():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            rag = app.state.rag_service
+            app.state.rag_service = None
+            app.state.rag_status = "unavailable"
+            if rag is not None:
+                await _close_rag(rag)
+    finally:
+        await engine.dispose()
 
 
 # ---------------------------------------------------------------------------

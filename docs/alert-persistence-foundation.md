@@ -2,9 +2,7 @@
 
 ## What is implemented
 
-Sentinel currently retrieves clinical context and generates advice before committing a warning or critical alert. If retrieval or inference fails, the reading can go unrecorded. FastAPI also initializes retrieval-augmented generation (RAG) before starting the Kafka consumer, so an initialization failure can prevent ingestion.
-
-The durable alternative stores each abnormal event before enrichment. The independent worker uses that same row for its lease, attempt count, retry schedule and final advice. **Both the durable coordinator and the worker remain inactive in the existing application.** Switching consumers is a separate Phase 9.1E decision.
+FastAPI serves database routes independently of optional RAG initialization. It starts neither worker. Standalone ingestion stores abnormal events before enrichment. The independent enrichment worker uses the same row for its lease, attempts, retry schedule and advice. Both workers ran on local application infrastructure during [controlled activation](#controlled-activation-e6). See [controlled startup](../README.md#6-controlled-startup-and-shutdown).
 
 ### Event identity
 
@@ -46,7 +44,7 @@ These checks enforce row validity. The enrichment store enforces transition orde
 
 ## Phase 9.1B standalone ingestion
 
-**The standalone ingestion service is tested but is not connected to the live Kafka pipeline.** The live consumer still calls the enrichment-first writer. The new service in `app/backend/services/alert_ingestion.py` uses the existing Phase 9.1A schema without schema changes or additional migrations.
+The ingestion worker uses `app/backend/services/alert_ingestion.py` for alert persistence. Durable rejection handling additionally requires the migration 002 schema.
 
 ### Deterministic validation
 
@@ -85,7 +83,7 @@ Persistence outcomes become final only after transaction exit. A lost commit res
 
 ## Phase 9.1C durable Kafka delivery
 
-**The new coordinator remains inactive.** FastAPI still uses the enrichment-first consumer. See [project state](PROJECT_STATE.md#immediate-roadmap) for current priorities and activation prerequisites.
+The standalone entry point is `python -m app.backend.ingestion_worker`. See [project state](PROJECT_STATE.md#immediate-roadmap) for current priorities and activation prerequisites.
 
 The new path provides **at-least-once delivery with idempotent PostgreSQL persistence**. A PostgreSQL transaction can commit before Kafka records the next offset. An interruption between those operations can replay a durable record. There is no end-to-end exactly-once guarantee.
 
@@ -151,11 +149,19 @@ The existing patient-aware prompt uses retrieved guidelines and current context.
 
 On supported loops SIGINT and SIGTERM stop intake and interrupt idle waits. A claim confirmed during shutdown can remain leased without starting generation. Active tasks drain, then outstanding tasks are cancelled and joined before closing RAG and disposing the application SQLAlchemy engine. No unconditional lease reset occurs. An unfinished reservation becomes eligible at expiry. External cancellation propagates. Cleanup depends on cooperative dependencies and may exceed the nominal budget. Cancelling locally does not guarantee remote Ollama computation has stopped.
 
-Worker events report state and maintenance counts without patient identifiers, prompt text, advice or raw exceptions. Third-party client logging, tracing settings and legacy error paths still require deployment review. Validate concurrency, latency margins and recovery behavior with the intended models before cutover.
+Worker events report state and maintenance counts without patient identifiers, prompt text, advice or raw exceptions. Third-party client logging, tracing settings and legacy error paths still require deployment review. Validate concurrency, latency margins and recovery behavior with the intended models before wider deployment.
 
 ## Deployment and recovery
 
-**[Migration 002](../migrations/002_ingestion_rejections.sql) has not been applied to the existing application database.** It creates the rejection table and constraints. Verify this schema before cutover. Fresh ORM schemas already include it.
+**[Migration 002](../migrations/002_ingestion_rejections.sql) was applied once to the existing local database in E6B. Do not rerun it.** An independent application-user connection verified eight columns, the primary key, source-position uniqueness, five validated checks, table and sequence privileges and zero initial rows. Fresh ORM schemas already include this table.
+
+The pre-002 custom dump and checksum were created with mode 0600. SHA-256 verification and `pg_restore --list` passed. Both pre-001 archives were retained. A full restore rehearsal of the pre-002 archive remains outstanding.
+
+### Writer and queue isolation
+
+Before activation, verify no older FastAPI deployment, standalone legacy consumer or other writer can still run the `KafkaConsumerService` → `ProcessAlerts` path against the target. Check restart policies as well as running instances. Keep enrichment stopped until the pending-alert checks are complete.
+
+The worker scans the configured alerts table across all patients and topics. Claims and maintenance can touch `PENDING`, due `RETRY_PENDING` and expired `PROCESSING` rows. Future retries and current leases may become eligible during the run. Verify that every row in these three states belongs to the approved synthetic workload and exclude unrelated writers and workers. If isolation is uncertain, leave enrichment stopped. Preserve existing rows, the knowledge base and backups.
 
 ### Migration 001 (alert enrichment)
 
@@ -170,6 +176,56 @@ Worker events report state and maintenance counts without patient identifiers, p
 Both historical comparisons returned zero differences during rehearsal and deployment. All 129 alerts remained `LEGACY`, with no queued jobs. The migrated table retains its timezone-naive timestamp and lacks the patient foreign key and severity check present in fresh ORM schemas.
 
 ## Regression and local observations
+
+### Controlled activation E6
+
+On 18 December 2026 the feature branch at `4ec48cc` ran against local PostgreSQL and Kafka with synthetic data. E6A confirmed all 129 existing alerts were `LEGACY` and the enrichment queue was empty. E6B verified both migration schemas and prepared a separate topic. Historical data and `vitals_stream` were retained.
+
+| Kafka setting | Verified value |
+|---|---|
+| Bootstrap and cluster ID | `localhost:9092`, `5L6g3nShT-eMCtK--X86sw` |
+| Topic | `sentinel-vitals-controlled-20261218-e6-4ec48cc`, partition 0 only, replication factor 1 |
+| Group | `sentinel-alert-ingestion-v1`, initially inactive with no committed position on this partition |
+| Initialization | Verified beginning and end 0, previewed and committed 0 for the empty partition, then independently read it back |
+| Shutdown | No members, committed 4, end 4, lag 0. Preserve this position on restart |
+
+**E6C — ingestion outcome.** After registration of one new synthetic patient and history, a single ingestion member held partition 0 at position 0. Enrichment was stopped. At the subsequent pre-publication check the four expected records already existed and the committed position was 4. The original producer execution was neither observed nor independently attributed. No second demo was run. A group-free reader with commits disabled matched the following records to database and API state.
+
+| Offset | Record | Result |
+|---|---|---|
+| 0 | Normal, 75 BPM | No alert for its UUID |
+| 1 | Critical, 135 BPM | Alert 130 visible as `PENDING` with null advice and zero attempts |
+| 2 | Byte-identical critical replay | Same event UUID, one alert total for that event |
+| 3 | Missing required fields | One `INVALID_EVENT` rejection with matching source coordinates and SHA-256 fingerprint |
+
+This confirms final state. The [disposable lock-contention scenario](#phase-91e5b-verification) supplied the separate evidence for persistence before acknowledgment.
+
+**E6D — live enrichment.** Alert 130 was the sole eligible job. The worker used real retrieval and Ollama with `nomic-embed-text` and `llama3.2`. An independent observer saw `PENDING → PROCESSING → COMPLETED`, one attempt, a 180-second lease and cleared ownership on completion. The alert ID, event UUID, timestamps of the original reading and insertion, severity and measurement stayed unchanged. The API returned the same 189-character response as PostgreSQL. The 27.108 seconds from claim confirmation to finalization included context lookup, retrieval, generation and persistence. This single observation does not measure inference alone or establish a benchmark.
+
+**E6E — dashboard and shutdown.** In Chrome, the Streamlit Alert History page showed the selected synthetic patient, one critical alert at 135 BPM and the expanded `COMPLETED` response. The model declined to provide medical advice. Structural validation accepted the text. No clinical quality or safety assessment was performed. The single-reading heart-rate chart appeared blank even though the summary and detail showed the value.
+
+Enrichment drained and exited 0 in E6D. Streamlit, ingestion and FastAPI then received SIGINT in that order and each exited 0. Ingestion returned successfully through its drain and disposal path. No group members, application listeners or other database clients remained. Docker services and remote Ollama stayed available. Final counts were 2 patients, 2 histories, 130 alerts (129 `LEGACY`, 1 `COMPLETED`), 1 rejection, 473 embeddings and no queued jobs. Fingerprints of the historical alerts, knowledge rows and rejection matched the pre-enrichment observations.
+
+### Phase 9.1E.5B verification
+
+One approved local run on `f7b55ee` plus the [assembled scenario](../tests/integration/test_controlled_activation.py) passed in **7.23 seconds** (1 passed, 0 failed, 0 skipped). The existing opt-in fixtures used local images only, PostgreSQL 17.8 with a fresh ORM schema and Kafka 3.7.1 with one new partition. Both verified container and tmpfs cleanup.
+
+```sh
+SENTINEL_TEST_PG17=1 SENTINEL_TEST_KAFKA=1 python -m pytest -qs --tb=short --show-capture=no tests/integration/test_controlled_activation.py::test_controlled_activation
+```
+
+FastAPI lifespan and standalone ingestion ran without AI settings. Enrichment stayed stopped during the simulator demo. Independent Kafka and PostgreSQL observers checked the next committed offset and visible rows. PostgreSQL lock waits established when each insert was unresolved.
+
+| Checkpoint | Next offset | Observed result |
+|---|---:|---|
+| Empty partition | 0 | Explicit initialization and readback |
+| Critical insert blocked | 1 | Normal handled, zero visible alerts |
+| Rejection insert blocked | 3 | Critical and identical replay produced one pending alert, zero visible rejections |
+| Demo complete | 4 | One `INVALID_EVENT` rejection at offset 3, one `PENDING` alert visible through `/history` without advice |
+| Fresh coordinator | 5 | Only the normal probe queued at offset 4 during shutdown was handled |
+| Enrichment and shutdown | 5 | Same alert ID and event UUID, one attempt, `COMPLETED` and synthetic advice visible through `/history`. Rejection unchanged |
+
+The test ran both worker entry coroutines with separate pools and used in-process ASGI requests. It checked graceful drains, coordinator quiescence, pool disposal and mock closure. Retrieval and generation were deterministic mocks. This run did not exercise OS process signals, a deployed HTTP listener, a migrated database, live Ollama or the application knowledge base.
 
 ### Phase 9.1D verification
 
@@ -236,4 +292,4 @@ An initial combined run crashed in asyncpg. Narrowing the fixture's module-cache
 
 ## Operational follow-up
 
-The live consumer's misleading shutdown warning remains unresolved. Error logging still needs sanitization to exclude raw payloads, patient details and credentials. See [project state](PROJECT_STATE.md) for current priorities.
+The legacy consumer's misleading shutdown warning remains unresolved. Error logging still needs sanitization to exclude raw payloads, patient details and credentials. See [project state](PROJECT_STATE.md) for current priorities.

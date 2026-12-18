@@ -1,8 +1,8 @@
 # 🏥 Sentinel Health Agent
 
-An AI-powered, real-time clinical alert monitoring system. Consumes patient vitals from Apache Kafka, enriches alerts with **Retrieval-Augmented Generation (RAG)** using local LLMs via Ollama, onboards patients with full medical history, and provides nurses with a **LangGraph + MCP-powered chatbot** for clinical consultation.
+An AI-powered, real-time clinical alert monitoring system. Consumes patient vitals from Apache Kafka, enriches alerts with **Retrieval-Augmented Generation (RAG)** using local LLMs via Ollama, onboards patients with full medical history, and provides nurses with a **LangGraph chatbot with structured tool calling** for clinical consultation.
 
-> Built to showcase production-level GenAI engineering: LangGraph agents, MCP tool-calling, RAG pipelines, real-time streaming, and multi-page Streamlit dashboards.
+> Synthetic-data prototype. A completed enrichment means the worker saved structurally valid text. It does not establish clinical accuracy or usefulness.
 
 ---
 
@@ -51,92 +51,27 @@ SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit --tb=s
 
 ## 🏗️ Architecture
 
-**Active path.** The diagram shows FastAPI's enrichment-first pipeline. Retrieval or inference failures can prevent an alert from being saved.
+The feature branch implements three independent backend processes. Both workers ran against local application infrastructure during [controlled verification](docs/alert-persistence-foundation.md#controlled-activation-e6). All application processes were shut down afterward. [Project state](docs/PROJECT_STATE.md) tracks verification and deployment separately.
 
-**Implemented but inactive.** The durable coordinator can store pending alerts before AI enrichment and commit Kafka offsets after eligible handling. FastAPI still starts the original consumer. See the [delivery contract](docs/alert-persistence-foundation.md#phase-91c-durable-kafka-delivery).
-
+```text
+Simulator → Kafka → ingestion worker → PostgreSQL ← enrichment worker → pgvector + Ollama
+                                          ↑
+Streamlit → FastAPI (optional RAG) ────────┘
 ```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                        SENTINEL HEALTH AGENT v1.0                            │
-│                                                                              │
-│  ┌─────────────┐     ┌────────────────────────────────────────────────────┐ │
-│  │ simulator.py│     │              FastAPI Backend                        │ │
-│  │  (Producer) │────▶│  /  /health  /history  /upload  /health/rag        │ │
-│  └─────────────┘     │  /patients  /patients/{id}/history                 │ │
-│         │            │  /chat  /chat/{session_id}  /chat/sessions          │ │
-│         ▼            └───────────────────┬────────────────────────────────┘ │
-│  ┌─────────────┐                         │                                  │
-│  │   Apache    │    ┌────────────────────▼───────────────────────────────┐  │
-│  │    Kafka    │───▶│       KafkaConsumerService (background task)        │  │
-│  │   (topic)   │    │    Polls CRITICAL / WARNING vitals alerts           │  │
-│  └─────────────┘    └────────────────────┬───────────────────────────────┘  │
-│                                          │                                  │
-│                                          ▼                                  │
-│                     ┌────────────────────────────────────────────────────┐  │
-│                     │              ProcessAlerts Service                  │  │
-│                     │                                                    │  │
-│                     │  1. Fetch patient profile   (patients table)       │  │
-│                     │  2. Fetch medical history   (medical_history)      │  │
-│                     │  3. RAG search → pgvector similarity               │  │
-│                     │  4. Enriched prompt → Ollama LLM                   │  │
-│                     │  5. Save ClinicalAlert to DB                       │  │
-│                     └──────────────┬─────────────────────────────────────┘  │
-│                                    │                                        │
-│         ┌──────────────────────────┼──────────────────────┐                 │
-│         ▼                          ▼                      ▼                 │
-│  ┌─────────────┐    ┌──────────────────────┐   ┌──────────────────────┐    │
-│  │  PostgreSQL │    │    MedicalRAG         │   │  Ollama (WiFi/LAN)   │    │
-│  │             │    │  (langchain-postgres) │   │                      │    │
-│  │ • patients  │    │  • PDF ingestion      │   │  • llama3.2 (LLM)    │    │
-│  │ • med_hist  │    │  • nomic embeddings   │   │  • nomic-embed-text  │    │
-│  │ • alerts    │    │  • pgvector search    │   │    (embeddings)      │    │
-│  │ • vectors   │    └──────────────────────┘   └──────────────────────┘    │
-│  └─────────────┘                                                            │
-│                                                                              │
-│  ┌────────────────────────────────────────────────────────────────────────┐ │
-│  │                    LangGraph Nurse Chatbot Agent                        │ │
-│  │                                                                        │ │
-│  │   START → llm_node (ChatOllama + tools) ─┬─▶ tool_executor ──┐        │ │
-│  │                                          │   (ToolNode/MCP)  │        │ │
-│  │                                          └───────────────────┘        │ │
-│  │                                          └─▶ END                      │ │
-│  │                                                                        │ │
-│  │   MCP Tools:  get_patient_profile  |  get_medical_history              │ │
-│  │               get_recent_alerts    |  search_medical_knowledge         │ │
-│  │                                                                        │ │
-│  │   Memory: MemorySaver (per session_id thread)                          │ │
-│  └────────────────────────────────────────────────────────────────────────┘ │
-│                                                                              │
-│  ┌────────────────────────────────────────────────────────────────────────┐ │
-│  │                   Streamlit Dashboard (Multi-page)                      │ │
-│  │                                                                        │ │
-│  │  🏠 Home  |  🚨 Live Alerts  |  📋 Patient Onboarding                  │ │
-│  │  📊 Alert History  |  💬 Nurse Chatbot                                 │ │
-│  └────────────────────────────────────────────────────────────────────────┘ │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
-
----
 
 ## 🔄 Data Flow
 
-### Active Alert Pipeline
-```
-simulator.py  →  Kafka (vitals_stream)  →  KafkaConsumerService
-    →  ProcessAlerts:
-         ├── DB: Fetch patient demographics
-         ├── DB: Fetch medical history (allergies, meds, conditions)
-         ├── pgvector: Similarity search for clinical guidelines
-         ├── Ollama LLM: Enriched prompt with patient context
-         └── DB: Save ClinicalAlert with AI advice
-    →  Available via GET /history  →  Streamlit Live Alerts page
-```
+### Durable alert pipeline
+
+Ingestion validates each record without AI. Normal readings create no alert. Abnormal readings commit a pending alert before acknowledgment. Replaying the same event preserves the original row. Invalid payloads require durable rejection evidence before acknowledgment. See the [delivery contract](docs/alert-persistence-foundation.md#phase-91c-durable-kafka-delivery).
+
+FastAPI serves persisted alerts through `GET /history` while advice is pending. The enrichment worker claims alerts independently and updates the same rows with advice or failure state.
 
 ### Nurse Chatbot Flow
 ```
 Nurse types message  →  POST /chat  →  LangGraph Agent:
     START
-      └─▶ llm_node (ChatOllama + 4 MCP tools)
+      └─▶ llm_node (ChatOllama + 4 structured tools)
                │
                ├─▶ [tool calls?] YES → tool_executor (ToolNode)
                │       ├── get_patient_profile(patient_id)
@@ -157,15 +92,15 @@ Nurse types message  →  POST /chat  →  LangGraph Agent:
 |-----------|------|----------------|
 | **FastAPI App** | `app/backend/main.py` | Lifespan, router registration |
 | **Database** | `app/backend/database.py` | Async engine, `async_sessionmaker`, env validation |
-| **Kafka Consumer** | `app/backend/services/kafka_consumer.py` | `KafkaConsumerService` — polling loop, retry, graceful shutdown |
-| **Durable delivery (inactive)** | `app/backend/services/kafka_delivery.py`, `durable_kafka_consumer.py` | Partition coordination, manual commits and record classification |
+| **Ingestion** | `app/backend/ingestion_worker.py` | Owns Kafka delivery and its database pool |
+| **Durable delivery** | `app/backend/services/kafka_delivery.py`, `durable_kafka_consumer.py` | Partition coordination, manual commits and record classification |
 | **Standalone persistence** | `app/backend/services/alert_ingestion.py`, `rejection_persistence.py` | Idempotent alerts and durable rejection evidence |
-| **Alert Processor** | `app/backend/services/process_alerts.py` | Patient-aware alert enrichment pipeline |
+| **Enrichment** | `app/backend/enrichment_worker.py` | Claims pending alerts and generates advice |
 | **RAG Service** | `app/backend/services/rag_service.py` | pgvector similarity search + Ollama LLM (`MedicalRAG`) |
 | **Alert History** | `app/backend/services/history.py` | PostgreSQL alert retrieval |
 | **LLM Prompts** | `app/backend/services/prompts.py` | Clinical prompt templates (basic + enriched) |
 | **LangGraph Agent** | `app/backend/agent/chatbot_graph.py` | `ChatbotGraphBuilder` class — StateGraph + MemorySaver |
-| **MCP Tools** | `app/backend/mcp_tools/patient_tools.py` | `PatientToolkit` class — `StructuredTool` wrappers |
+| **Patient tools** | `app/backend/mcp_tools/patient_tools.py` | `PatientToolkit` class — `StructuredTool` wrappers |
 | **Core Router** | `app/backend/routers/core.py` | `/` `/health` `/health/rag` `/history` `/upload` |
 | **Patients Router** | `app/backend/routers/patients.py` | CRUD for Patient + MedicalHistory |
 | **Chatbot Router** | `app/backend/routers/chatbot.py` | `POST /chat`, session management |
@@ -195,15 +130,15 @@ sentinel-health-agent/
 │   │   ├── agent/
 │   │   │   └── chatbot_graph.py       # ChatbotGraphBuilder (LangGraph StateGraph)
 │   │   ├── mcp_tools/
-│   │   │   └── patient_tools.py       # PatientToolkit (MCP StructuredTools)
+│   │   │   └── patient_tools.py       # PatientToolkit (LangChain StructuredTool wrappers)
 │   │   ├── routers/
 │   │   │   ├── core.py                # /health /history /upload endpoints
 │   │   │   ├── patients.py            # /patients CRUD endpoints
 │   │   │   └── chatbot.py             # /chat endpoints + session management
 │   │   ├── services/
-│   │   │   ├── kafka_consumer.py      # KafkaConsumerService class
-│   │   │   ├── process_alerts.py      # Active enrichment-first pipeline
-│   │   │   ├── kafka_delivery.py      # Inactive delivery coordinator
+│   │   │   ├── kafka_consumer.py      # Legacy consumer
+│   │   │   ├── process_alerts.py      # Legacy enrichment-first pipeline
+│   │   │   ├── kafka_delivery.py      # Manual offset commits
 │   │   │   ├── durable_kafka_consumer.py # Record handling and eligibility
 │   │   │   ├── alert_ingestion.py     # Standalone alert persistence
 │   │   │   ├── rejection_persistence.py # Rejection evidence
@@ -258,7 +193,7 @@ See [database invariants](docs/alert-persistence-foundation.md#database-invarian
 ### Prerequisites
 - Docker & Docker Compose
 - Python 3.11+
-- [Ollama](https://ollama.com/) running on your machine or LAN
+- [Ollama](https://ollama.com/) for enrichment and optional API AI features
 
 ### 1. Configure Environment
 
@@ -274,7 +209,7 @@ docker-compose up -d
 # Starts: PostgreSQL (with pgvector), Kafka (KRaft mode), Kafka UI
 ```
 
-### 3. Pull Ollama Models
+### 3. Pull Ollama Models (AI only)
 
 ```bash
 ollama pull llama3.2
@@ -296,12 +231,30 @@ For a verified new database, enable pgvector and create the four ORM tables, inc
 python init_db.py
 ```
 
-`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. Migration 002 remains unapplied to the existing application database.
+`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has both migration schemas.
 
-### 6. Start the Backend
+### 6. Controlled startup and shutdown
+
+For a separately approved run only. All three processes use the PostgreSQL settings below. AI settings are `VECTOR_TABLE_NAME`, `OLLAMA_HOST`, `MEDICAL_EMBEDDING_MODEL` and `LLM_MODEL`.
+
+| Process | Command | Additional requirements |
+|---|---|---|
+| API | `python -m uvicorn app.backend.main:app --host 127.0.0.1 --port 8000` | Optional AI settings for chat and indexing. No Kafka. Restart after failed RAG initialization to retry. |
+| Ingestion | `python -m app.backend.ingestion_worker` | Explicit `KAFKA_BOOTSTRAP_SERVERS` and `KAFKA_CONSUMER_TOPIC`. No AI. |
+| Enrichment | `python -m app.backend.enrichment_worker` | AI settings, available models and vector store. No Kafka. |
+
+1. Verify the target database, alert workflow and rejection schema. **Migrations 001 and 002 are applied and verified on the existing local database. Do not rerun either.** Preserve existing data, the knowledge base and backups.
+2. Confirm [legacy writers are stopped and the enrichment queue is isolated](docs/alert-persistence-foundation.md#writer-and-queue-isolation). A fresh Kafka topic alone cannot isolate database work.
+3. Verify the cluster, topic and inactive group `sentinel-alert-ingestion-v1`. For a new topic only, initialize approved starting offsets for **every partition** under separate approval and independently read them back before first ingestion. There is [no automatic reset](docs/alert-persistence-foundation.md#offsets-and-lifecycle). Preserve committed positions on restart.
+4. Run each process in its own terminal. Start the API, check `/health` and confirm registered synthetic patients. This endpoint checks only the API and database. The optional `/health/rag` probe can invoke models. Start ingestion and confirm assignment separately. For a pending-alert demonstration, publish the finite demo below and inspect history before starting enrichment. For continuous operation start the simulator last.
+5. Stop publishing, close Streamlit and let ingestion catch up. Send SIGINT or SIGTERM to ingestion and wait for drain, commits and exit. Verify group inactivity and offsets. If enrichment is running, signal it and wait for cleanup. Stop Uvicorn with Ctrl+C and verify shutdown. Docker and Ollama are managed separately.
+
+For an approved restart of the existing local run, verify the saved position first. At shutdown, partition 0 had committed offset 4, end offset 4 and lag 0. Keep the historical `vitals_stream` topic separate. Use this process-local override for ingestion without editing `.env`.
 
 ```bash
-uvicorn app.backend.main:app --host 0.0.0.0 --port 8000
+KAFKA_BOOTSTRAP_SERVERS=localhost:9092 \
+KAFKA_CONSUMER_TOPIC=sentinel-vitals-controlled-20261218-e6-4ec48cc \
+python -m app.backend.ingestion_worker
 ```
 
 ### 7. (Optional) Ingest Medical PDFs
@@ -314,39 +267,24 @@ curl -X POST http://localhost:8000/upload -F "file=@your_guidelines.pdf"
 
 > A sample `tachycardia_1.pdf` is already included in `app/vector_db/data/`.
 
-### 8. Start the Simulator
+### 8. Publish synthetic readings
 
-Open `simulator.py` and add your registered patient IDs to `PATIENT_IDS`:
-
-```python
-PATIENT_IDS = [
-    "PAT-3F2A1B4C",   # copy auto-generated IDs from the Patient Onboarding page
-    "PAT-A1B2C3D4",
-]
-```
-
-Then run:
+Pass the approved broker list, topic and registered synthetic ID explicitly. The simulator does not verify registration or whether an ID is synthetic. These shell variables must already be set.
 
 ```bash
-python simulator.py
+python simulator.py --bootstrap-servers "$KAFKA_BOOTSTRAP_SERVERS" --topic "$KAFKA_CONSUMER_TOPIC" --patient-id "$SYNTHETIC_ID" --demo
+python simulator.py --bootstrap-servers "$KAFKA_BOOTSTRAP_SERVERS" --topic "$KAFKA_CONSUMER_TOPIC" --patient-id "$SYNTHETIC_ID"
 ```
 
-The simulator **round-robins through all patients** every cycle — every patient gets one reading per interval, so the Live Alerts dashboard always shows data for everyone.
+Choose one mode. The demo takes one ID and sends normal, critical, identical critical replay and a JSON object missing required fields. Expect one new pending alert and one rejection with enrichment stopped. Each run generates fresh identities. Each send waits up to 10 seconds for broker confirmation after enqueue. Flush and close each have a 10-second budget. A timeout leaves delivery uncertain. Broker confirmation alone cannot prove database persistence.
 
-```
-🚀 Simulator started  |  topic: vitals_stream  |  patients: 2  |  interval: 2.0s / cycle
-   Pool  : ['PAT-3F2A1B4C', 'PAT-A1B2C3D4']
-   Rates : CRITICAL=10%  WARNING=15%  NORMAL=75%
-
-🟢 [cycle 0001 | #00001]  Patient: PAT-3F2A1B4C   |  HR:  72 BPM  |  SpO2: 97%  |  NORMAL
-🟡 [cycle 0001 | #00002]  Patient: PAT-A1B2C3D4   |  HR: 108 BPM  |  SpO2: 96%  |  WARNING
-```
+Without `--demo`, repeat `--patient-id` for multiple patients. Continuous sends are asynchronous.
 
 ### 9. Launch the Dashboard
 
 ```bash
-streamlit run app/dashboard/home.py
-# Opens on http://localhost:8501
+python -m streamlit run app/dashboard/home.py --server.address 127.0.0.1 --server.port 8501
+# Open http://127.0.0.1:8501 and select Alert History
 ```
 
 ---
@@ -356,7 +294,7 @@ streamlit run app/dashboard/home.py
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/` | Agent status |
-| `GET` | `/health` | System health (Kafka connected + task running) |
+| `GET` | `/health` | API and database readiness only (Kafka fields null) |
 | `GET` | `/health/rag` | RAG health (embeddings, vector store, LLM) |
 | `GET` | `/history` | Alert history — all patients if no `patient_id` param |
 | `POST` | `/upload` | Upload PDF for RAG knowledge base indexing |
@@ -380,7 +318,7 @@ The Nurse Chatbot uses a **ReAct-style LangGraph `StateGraph` built by `ChatbotG
 AgentState:
   messages    → Full conversation history (add_messages reducer — appends, never replaces)
   patient_id  → Which patient the nurse is consulting about
-  tools_used  → MCP tools called this turn (returned to UI for transparency)
+  tools_used  → structured tools called this turn (returned to UI for transparency)
 
 Graph:
   START → llm_node → (conditional) → tool_executor → llm_node → ... → END
@@ -395,7 +333,9 @@ toolkit  = PatientToolkit(session, rag_service)
 compiled = ChatbotGraphBuilder(toolkit.get_tools()).build()
 ```
 
-**Available MCP tools:**
+**Available structured tools**
+
+LangGraph’s `ToolNode` executes four LangChain `StructuredTool` wrappers in process. The `mcp_tools` directory contains these local tools. Model Context Protocol (MCP) client-server integration remains planned.
 
 | Tool | Description |
 |------|-------------|
@@ -415,7 +355,7 @@ compiled = ChatbotGraphBuilder(toolkit.get_tools()).build()
 | `WARNING_CHANCE` | `0.15` | Probability of WARNING reading (HR 101–120 BPM) |
 
 **Key design decisions:**
-- **Round-robin per cycle** — every patient in `PATIENT_IDS` receives one reading per cycle. The Live Alerts dashboard always shows fresh data for all patients.
+- **Round-robin per cycle** — each supplied patient receives one reading per cycle.
 - **Kafka key = `patient_id`** — routes all readings for the same patient to the same partition, preserving per-patient message ordering.
 - **Monotonic timing** — `time.monotonic()` keeps the cycle interval accurate even when multiple patients are in the pool.
 - **Startup validation** — probability values are validated at import time; the process exits fast with a clear error if misconfigured.
@@ -435,7 +375,7 @@ services:
 
 ## 🔧 Environment Variables
 
-| Variable | Required | Description |
+| Variable | Required when used by the process | Description |
 |----------|----------|-------------|
 | `POSTGRES_HOST` | ✅ | PostgreSQL host |
 | `POSTGRES_USER_NAME` | ✅ | DB username |
@@ -446,7 +386,7 @@ services:
 | `POSTGRES_MEDICAL_HISTORY_TABLE` | ❌ | History table (default: `medical_history`) |
 | `VECTOR_TABLE_NAME` | ✅ | pgvector embeddings table name |
 | `KAFKA_BOOTSTRAP_SERVERS` | ✅ | Kafka broker address (e.g. `localhost:9092`) |
-| `KAFKA_CONSUMER_TOPIC` | ✅ | Topic to consume/produce (e.g. `vitals_stream`) |
+| `KAFKA_CONSUMER_TOPIC` | ✅ | Ingestion topic (e.g. `vitals_stream`) |
 | `OLLAMA_HOST` | ✅ | Ollama server URL (e.g. `http://192.168.x.x:11434`) |
 | `MEDICAL_EMBEDDING_MODEL` | ✅ | Embedding model (e.g. `nomic-embed-text`) |
 | `LLM_MODEL` | ✅ | LLM for alerts + chatbot (e.g. `llama3.2`) |
@@ -457,7 +397,7 @@ services:
 
 ## 💡 Future development
 
-Follow the [immediate roadmap](docs/PROJECT_STATE.md#immediate-roadmap) for worker readiness and controlled cutover. The ideas below are unprioritized suggestions.
+Follow the [immediate roadmap](docs/PROJECT_STATE.md#immediate-roadmap) for review and remaining verification limits. The ideas below are unprioritized suggestions.
 
 | Feature | Why It's Interesting |
 |---------|----------------------|
@@ -465,7 +405,7 @@ Follow the [immediate roadmap](docs/PROJECT_STATE.md#immediate-roadmap) for work
 | **Multi-vital analysis** | Use existing SpO2 readings and add BP; detect dangerous vital combinations |
 | **Human-in-the-loop** | `interrupt()` node before saving AI advice — nurse approves/edits |
 | **RAG evaluation page** | Show retrieved chunks + similarity scores per alert |
-| **Real MCP Server** | Wrap `patient_tools.py` with `FastMCP` (official MCP SDK) over SSE transport |
+| **MCP client-server integration** | Expose the patient tools through a FastMCP server and connect the chatbot as an MCP client |
 
 ---
 

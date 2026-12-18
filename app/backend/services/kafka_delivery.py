@@ -1,4 +1,4 @@
-"""Inactive Kafka delivery coordinator. Only the dedicated owner touches Kafka."""
+"""Kafka delivery coordinator. Only the dedicated owner touches Kafka."""
 
 import asyncio
 import logging
@@ -177,6 +177,19 @@ class KafkaDeliveryCoordinator(ConsumerRebalanceListener):
     def _observe_owner(worker):
         if not worker.cancelled() and worker.exception() is not None:
             logger.error("Kafka owner failed")
+
+    @property
+    def is_quiescent(self) -> bool:
+        """Check on the application loop after joining run(), even on failure.
+
+        The owner may outlive the drain deadline. After abort, queued handlers
+        cannot enter persistence, but already running handlers may still unwind.
+        Quiescence alone does not imply a successful drain or consumer close.
+        """
+        owner = self._worker
+        return (
+            owner is None or (owner.done() and not owner.cancelled())
+        ) and not self._handlers
 
     async def stop(self) -> bool:
         """True only after successful drain, handler termination and owner close."""
