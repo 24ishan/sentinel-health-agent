@@ -11,6 +11,25 @@
 
 Use [IndexConfiguration](../app/vector_db/registry_contracts.py) to produce compact, recursively key-sorted JSON encoded as UTF-8. It includes the preparation version, size and overlap, parser name and version, embedding provider, model name, resolved lowercase SHA-256 digest and dimension. Preserve the exact text for hashing. The database checks its digest, required keys, model digest format and dimension. The typed contract supplies canonical serialization and validates inputs. No model is contacted or authenticated. Equal vector dimensions alone do not establish compatibility.
 
+## Sequential ingestion
+
+[RegistryIngestion](../app/vector_db/registry_ingestion.py) takes the reservation, staging and publication services plus an ordered embedding provider. Use the same registry database and lease policy across services. Only synthetic providers have been exercised. There is no live adapter or upload integration.
+
+1. Supply an `IngestionRequest` with a stable document UUID, `PdfSource` and `IndexConfiguration`. Use `ingest_one` or `ingest_batch`. A batch accepts at most 16 distinct document IDs and checks the entire request list before opening files. It processes one document at a time in order. Each publication commits independently.
+2. The coordinator checks the configured parser against `pypdf` and its imported version. It prepares one byte snapshot on a worker thread. Keep the original file available. For an explicit retry, supply `retry=True`, the same configuration and the original `expected_content_sha256`. A missing file or changed digest stops that input before reservation. Submit intentional replacements as new revisions with the same document ID.
+3. The provider exposes its resolved identity locally without I/O. Provider, model name, SHA-256 and dimension must match before reservation, around each embedding call and before publication. This checks reported metadata only. The provider must preserve input order and bind the reported identity to its output. Neither property can be proved by counting vectors.
+4. Only `ACQUIRED` proceeds to staging. Before each embedding attempt, the coordinator renews the lease. It calls the provider outside registry transactions with up to 32 texts, checks exact response cardinality and validates float32 vectors. After the last batch it renews again and calls `RegistryPublication.publish` for the final manifest check and atomic switch.
+
+Each outcome identifies the document and reports a preparation, reservation, ingestion or publication status. It includes the snapshot hash, index ID and generation when available. Non-acquiring reservations skip embedding, including completed inactive versions. Expected provider failures use the current lease to mark failure when possible. A staging or publication rejection stops that input. Later batch items can proceed.
+
+The default call timeout is 60 seconds. The default per-document budget is 900 seconds. Both are cooperative. After each embedding call, the coordinator checks for pending cancellation and expired deadlines before accepting a result, classifying a provider error or retrying. This applies even when the provider catches cancellation and raises `ProviderError`, `TransientProviderError` or `TimeoutError`.
+
+Caller cancellation and document expiry stop intake with `CancelledError` and `TimeoutError`, respectively, without marking the attempt failed. If only the call deadline expires or the provider raises `TimeoutError` within budget, the coordinator reports `PROVIDER_TIMEOUT` when the failure write succeeds. Only an in-budget `TransientProviderError` permits a second call for the same batch. The configurable limit is one or two total calls.
+
+Unexpected errors and uncertain database outcomes propagate and stop further intake. Cancellation cannot forcibly stop synchronous PDF parsing in a thread or guarantee that a database commit was interrupted.
+
+After an uncertain commit, resubmit the same identity, bytes and configuration with `retry=False` and the original expected digest. Inspect the durable reservation result before requesting a new attempt. No failure write compensates for an ambiguous publication. Earlier completed files remain committed.
+
 ## Reservations and retries
 
 Construct [RegistryReservations](../app/vector_db/registry_reservations.py) with an async SQLAlchemy session factory using PostgreSQL READ COMMITTED. All callers should use the same policy. The defaults are `lease_seconds=300` and `max_attempts=3`, including the first grant. Both settings require positive 32-bit integers. The database stores attempts and lease expiry. The budget belongs to the service.
@@ -60,6 +79,8 @@ Attempts start at one. `RESERVED` and `STAGING` require both an ownership token 
 A new document starts at generation zero without an active index. A guard rejects document ID changes, generation decreases, jumps larger than one and active pointer changes without an increment. The service enforces readiness and compares the expected generation. Direct SQL writers could bypass these service checks.
 
 ## Verification
+
+The [offline coordinator tests](../tests/unit/test_registry_ingestion.py) cover batch preflight, provider responses, deadlines, cancellation and propagation of uncertain writes. The [disposable ingestion suite](../tests/integration/test_registry_ingestion_postgres.py) runs synthetic PDFs through the actual services on the isolated PostgreSQL 17 ORM fixture. It verifies ordered multi-batch output, no open registry transaction during embedding, failed replacement and retry, source and model mismatch, cancellation, duplicate handling and replay after simulated acknowledgment loss.
 
 The [offline publication tests](../tests/unit/test_registry_publication.py) cover activation inputs and retained chunk structure. The [disposable publication suite](../tests/integration/test_registry_publication_postgres.py) exercises competing publishers, lease expiry during chunk locking, changes after successful staging verification, preservation of retained versions, rollback, stale generations and retry after simulated acknowledgment loss. It injects a database error after both writes to verify transactional rollback.
 

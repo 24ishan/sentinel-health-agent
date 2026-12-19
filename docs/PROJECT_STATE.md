@@ -4,7 +4,9 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.2D — [atomic publication and explicit activation](knowledge-registry.md#atomic-publication-and-explicit-activation) passed independent review and received approval.** All 20 offline publication tests and 32 staging regression tests passed in 0.37 seconds. All 17 disposable PostgreSQL publication tests passed in 6.89 seconds. Ruff lint and formatting checks passed on the four affected Python files. Live ingestion and retrieval remain unchanged.
+**Phase 10.2E1–E2 — [sequential registry ingestion](knowledge-registry.md#sequential-ingestion) and disposable end-to-end verification passed independent review and received approval, including the provider cancellation correction.** After the correction, all 164 affected offline preparation and registry tests passed, including 53 coordinator tests. Ruff lint and formatting checks passed on the three new Python files. Live upload and retrieval remain unchanged.
+
+**Phase 10.2D — [atomic publication and explicit activation](knowledge-registry.md#atomic-publication-and-explicit-activation) passed independent review and received approval.** The implementation was committed locally as `c5b0e5f`. All 20 offline publication tests and 32 staging regression tests passed in 0.37 seconds. All 17 disposable PostgreSQL publication tests passed in 6.89 seconds. Ruff lint and formatting checks passed on the four affected Python files.
 
 **Phase 10.2C — [chunk staging, lease renewal and completeness checks](knowledge-registry.md#chunk-staging-and-lease-renewal) passed independent review and received approval.** All 32 focused offline tests passed in 0.32 seconds and all 16 disposable PostgreSQL tests passed in 8.80 seconds. Ruff lint and formatting checks passed on the three new Python files. The implementation was committed locally as `95ad483`.
 
@@ -45,7 +47,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Review the Phase 10.2E integration design for sequential document ingestion and compatible retrieval before implementation.
+1. Plan Phase 10.2E3, the Ollama embedding adapter for sequential registry ingestion. Model identity and response ordering still require verification.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction
@@ -53,6 +55,8 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+Before the provider cancellation correction, Phase 10.2E2 passed all 5 ingestion tests in 2.69 seconds on disposable PostgreSQL 17.8 with a fresh ORM schema, synthetic PDFs and synthetic ordered vectors. The PostgreSQL suite was not rerun after the correction. The fixture verified container ownership, tmpfs-only storage, random loopback binding and cleanup. A 65-page input exercised batches of 32, 32 and 1. Failed replacement preserved the prior active version. Lost acknowledgment was simulated after commit. Real transport loss, process crashes, live model identity, retrieval compatibility and deployment remain unverified. No application database, existing corpus or migration was used.
 
 Phase 10.2D passed all 17 publication tests in 6.89 seconds on disposable PostgreSQL 17.8 with a fresh ORM schema, synthetic manifests and supplied vectors. The fixture verified isolated container ownership, tmpfs storage, loopback binding and cleanup. Lost acknowledgment was simulated after real commits. Actual transport loss and process crashes remain untested. Activation checks stored structure without an original manifest. No application database, migration, real model, reader or deployment was exercised.
 
