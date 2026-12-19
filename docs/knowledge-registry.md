@@ -23,6 +23,62 @@ The provider must report a valid identity matching the expected provider, model 
 
 One absolute cooperative deadline covers embedding and retrieval. Pending caller cancellation takes precedence over expiry, then the underlying failure, including when a dependency catches cancellation and returns or raises a different error. Cooperative deadlines cannot forcibly stop remote work. Provider and database failures propagate without retries, fallback or synthesized results. The service performs no caching or answer generation and has no application wiring.
 
+### Controlled preprocessing comparison
+
+Phase 10.3C1 used the [explicit retrieval probe](../tests/integration/registry_retrieval_probe.py) on the local branch based on `52d5be7`. The comparison passed independent review and was committed as `9aec1a0`. The script contains the frozen fictional documents D1–D6, questions Q1–Q6 and sole expected ID Dn for each Qn. Preserve these fixtures for reuse. The script is outside pytest discovery and hosted CI execution. Only run it with explicit authorization and the approved base URL supplied at invocation.
+
+```bash
+env -u OLLAMA_API_KEY -u OLLAMA_HOST PYTHON_DOTENV_DISABLED=1 PYTHONPATH=. python -B -u tests/integration/registry_retrieval_probe.py --endpoint '<authorized-base-url>'
+```
+
+The adapter initialized with provider `ollama`, model `nomic-embed-text:latest`, dimension 768 and pinned catalog digest `0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f`. The pre-call and post-call catalog checks and exact response model checks passed. The digest came from an earlier observation, without independent provenance verification.
+
+Four sequential requests returned six vectors each. Raw documents took 9.847 s, raw questions 4.505 s, documents prefixed with `search_document:` plus one space 0.403 s and questions prefixed with `search_query:` plus one space 0.309 s. All 24 vectors passed the registry float32 validator. Total elapsed time was 15.296 s through client closure. The run disabled environment proxies and redirects, used finite transport timeouts, 60-second cooperative call budgets and a 180-second overall budget. No retries occurred. The probe saves neither vectors nor endpoint.
+
+The probe checked parallel, orthogonal and opposing unit vectors against distances 0, 1 and 2. It ranked all six documents per question by ascending cosine distance using Python double-precision `math.fsum` and `math.hypot`, breaking ties by ascending document ID. Ranks start at one. Mean reciprocal rank (MRR) averages the reciprocal of the expected document's rank.
+
+| Question | Expected | Raw rank | Raw top three | Paired rank | Paired top three |
+| --- | --- | ---: | --- | ---: | --- |
+| Q1 | D1 | 1 | D1 D2 D5 | 1 | D1 D2 D5 |
+| Q2 | D2 | 1 | D2 D1 D5 | 1 | D2 D1 D5 |
+| Q3 | D3 | 1 | D3 D4 D6 | 2 | D4 D3 D6 |
+| Q4 | D4 | 1 | D4 D3 D5 | 1 | D4 D3 D5 |
+| Q5 | D5 | 1 | D5 D6 D1 | 1 | D5 D6 D4 |
+| Q6 | D6 | 1 | D6 D5 D3 | 1 | D6 D5 D3 |
+
+Raw text achieved 6/6 top-1 accuracy and 1.000000 MRR. Paired prefixes achieved 5/6 and 0.916667 MRR. For Q3 the paired strategy placed the export instructions ahead of the charging location. These six single-label examples assume positional correspondence and cover one model and one run. Fixed request order and possible warm-up effects preclude a latency comparison. No database search, clinical evaluation or live corpus verification occurred. This observation leaves model-specific preprocessing compatibility unresolved. The raw-text baseline, existing configuration hashes and production behavior are unchanged.
+
+### Controlled end-to-end retrieval
+
+Phase 10.3C2 exercised the [explicit end-to-end probe](../tests/integration/registry_retrieval_e2e_probe.py) once on top of `9aec1a0`. Independent ChatGPT review approved C2 with no blocking defects. Both controlled probes are ready for the combined C1/C2 PR.
+
+The filename excludes the C2 probe from default pytest discovery. Hosted CI does not invoke it. Each execution requires explicit approval for both the disposable PG17 fixture and the endpoint. Supply the approved base URL at runtime only. The unit helper path provides the synthetic PDF writer.
+
+```bash
+env -u OLLAMA_API_KEY -u OLLAMA_HOST PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=1 SENTINEL_TEST_KAFKA=0 PYTHONPATH=tests/unit SENTINEL_PROBE_ENDPOINT='<authorized-base-url>' python -B -m pytest -q -s tests/integration/registry_retrieval_e2e_probe.py --tb=short -ra
+```
+
+The probe reused C1's frozen documents, questions, sole expected IDs and pinned Ollama identity unchanged. Before embedding, each generated PDF yielded exactly one page and one chunk matching the complete original text at offsets `[0, len(text))`. The ingestion request also pinned the PDF byte digest. Six sequential ingestions used one attempt each through the real adapter, reservation, staging and publication services. A separate initialized adapter instance served six sequential raw-text queries via `RegistryQuery` and `RegistryRetrieval` with SQL limit six.
+
+An HTTP request guard allowed catalog reads and only the next exact single-input embedding payload at the configured destination, with truncation disabled. The guard charged attempts before dispatch and enforced a ceiling of 12. The run made **12 embedding attempts and 26 catalog reads** with no retries, prefixes or fallback. The client rejected credentials and disabled environment proxies and redirects. Transport and service timeouts were finite, with a 300-second cooperative probe budget and separate fixture timeouts.
+
+**One case passed in 4.82 seconds** on disposable PostgreSQL 17.8 with pgvector 0.8.1. Probe time was 2.659 seconds, including 1.947 seconds for ingestion with initialization and 0.631 seconds for queries with initialization and numerical checks. The fixture verified ownership, a random loopback port, generated credentials, explicit database identity and tmpfs-only data storage using the local image with `--pull=never`. The fresh ORM database contained six active `READY` indexes and six chunks. The client closed, temporary PDFs were removed and the fixture verified container and tmpfs cleanup.
+
+| Question | Expected | Rank | SQL order, nearest first | Query seconds |
+| --- | --- | ---: | --- | ---: |
+| Q1 | D1 | 1 | D1 D2 D5 D6 D3 D4 | 0.087 |
+| Q2 | D2 | 1 | D2 D1 D5 D4 D6 D3 | 0.135 |
+| Q3 | D3 | 1 | D3 D4 D6 D5 D2 D1 | 0.075 |
+| Q4 | D4 | 1 | D4 D3 D5 D6 D1 D2 | 0.125 |
+| Q5 | D5 | 1 | D5 D6 D1 D4 D2 D3 | 0.101 |
+| Q6 | D6 | 1 | D6 D5 D3 D4 D2 D1 | 0.099 |
+
+Stored configuration, model identity and float32 vectors matched the supplied configuration and captured responses. All 36 hits matched their document, revision, source, digest, index, generation 1, page 1, ordinal 0, offsets and exact content. Snapshots of all four registry tables including row versions were unchanged after the queries.
+
+The independent Python cosine calculation used the same captured float32 vectors and double-precision `math.fsum` and `math.hypot`. Maximum absolute error across 36 SQL distances was `1.33460715812e-7` against tolerance `1e-5`. SQL order agreed with the reference for all pairs. Reference gaps of at most `2e-5` are reported as near-ties because each distance can differ by the tolerance. None occurred. The probe separately checks ascending SQL distances and document UUID order for exact ties.
+
+Top-1 accuracy was 6/6 and MRR was 1.000000. For every question, the first three results matched C1 raw text in order. C1 paired prefixes placed D3 second for Q3 and changed Q5's third result. C2 used individual raw requests and did not repeat the paired comparison. SQL agreement verifies retrieval mechanics for these inputs. The six synthetic examples do not establish semantic or clinical quality, an optimal preprocessing policy, model provenance, general ranking precision or production performance. No application database, migration, existing corpus or live application integration was involved.
+
 ## Standalone dense retrieval
 
 Construct [RegistryRetrieval](../app/vector_db/registry_retrieval.py) with an async session factory. Call `await reader.search(query_vector, identity, limit=5)`. Before opening a session, the reader checks a strict integer limit of 1–32, a valid `EmbeddingIdentity` and a 768-coordinate vector using the staging validator. Coordinates must remain finite in float32 and the converted vector must be nonzero.
