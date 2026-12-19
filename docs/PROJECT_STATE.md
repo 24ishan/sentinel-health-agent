@@ -4,7 +4,9 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.2 — the standalone document registry and ingestion foundation is locally complete.** PR preparation, hosted CI and merge remain pending. Migration 003 was exercised only on disposable PostgreSQL. No live registry migration or application integration was performed. Live upload and retrieval remain unchanged.
+**Phase 10.3A1 — [standalone dense retrieval](knowledge-registry.md#standalone-dense-retrieval) is implemented locally for independent review.** All 36 focused offline tests passed in 0.40 seconds. Ruff lint and formatting checks passed on both new Python files. The tests compiled the PostgreSQL statement and used synthetic results. No reader database execution or hosted CI result is recorded for this branch.
+
+**Phases 10.1–10.2 are merged and closed without activation.** [PR #21](https://github.com/24ishan/sentinel-health-agent/pull/21) merged head `9aa5626` into `main` at `d8410a6`. [PR CI #9](https://github.com/24ishan/sentinel-health-agent/actions/runs/50431090836) succeeded for the PR head and [main CI #10](https://github.com/24ishan/sentinel-health-agent/actions/runs/50431375575) succeeded on the merge push. These runs covered offline quality gates. Migration 003 remains unapplied to the application database. Live ingestion and retrieval remain unchanged. Historical data and the 473 legacy embeddings were untouched.
 
 **Phase 10.2E3B — [controlled Ollama verification](knowledge-registry.md#controlled-ollama-verification) passed locally at `7d55ea8` and received independent approval.** Four synthetic embedding requests took 12.386 seconds including catalog checks and comparison. All six vectors passed registry validation. Each matching cosine rounded to 1.000000 and ranked above all nonmatches (maximum 0.497535). The observed digest was stable. Independent provenance, universal ordering, retrieval compatibility and deployment remain unverified.
 
@@ -20,7 +22,7 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 **Phase 10.2A — the revised [knowledge registry schema and typed contracts](knowledge-registry.md) passed independent review and were committed locally at `8ec7e23`.** All 20 focused offline tests passed in 0.29 seconds and all 22 disposable PostgreSQL tests passed in 2.39 seconds. Ruff lint and formatting checks passed on the four registry Python files.
 
-**Phase 10.1 — [offline document preparation](../README.md#offline-pdf-preparation)** passed independent patch review with no blocking defects at documentation checkpoint `ed362fb` and was committed locally as `d14a02d` on `feat/document-preparation`. All 16 focused offline tests and both focused Ruff checks passed. No Phase 10 hosted CI, merge or deployment is recorded.
+**Phase 10.1 — [offline document preparation](../README.md#offline-pdf-preparation)** passed independent patch review with no blocking defects at documentation checkpoint `ed362fb` and was committed locally as `d14a02d` on `feat/document-preparation`. All 16 focused offline tests and both focused Ruff checks passed.
 
 **Phase 9.1A–E is complete.** [PR #20](https://github.com/24ishan/sentinel-health-agent/pull/20) merged controlled alert activation into `main` at `841c42b`. [Hosted CI run #8](https://github.com/24ishan/sentinel-health-agent/actions/runs/50256181212) succeeded on the push to `main` at that commit.
 
@@ -53,7 +55,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Prepare the PR for the standalone document registry and ingestion foundation, including verification evidence and limitations.
+1. Independently review Phase 10.3A1 before separately authorizing Phase 10.3A2 disposable PostgreSQL verification.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction

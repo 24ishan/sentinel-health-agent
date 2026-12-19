@@ -11,6 +11,18 @@
 
 Use [IndexConfiguration](../app/vector_db/registry_contracts.py) to produce compact, recursively key-sorted JSON encoded as UTF-8. It includes the preparation version, size and overlap, parser name and version, embedding provider, model name, resolved lowercase SHA-256 digest and dimension. Preserve the exact text for hashing. The database checks its digest, required keys, model digest format and dimension. The typed contract supplies canonical serialization and validates inputs. No model is contacted or authenticated. Equal vector dimensions alone do not establish compatibility.
 
+## Standalone dense retrieval
+
+Construct [RegistryRetrieval](../app/vector_db/registry_retrieval.py) with an async session factory. Call `await reader.search(query_vector, identity, limit=5)`. Before opening a session, the reader checks a strict integer limit of 1–32, a valid `EmbeddingIdentity` and a 768-coordinate vector using the staging validator. Coordinates must remain finite in float32 and the converted vector must be nonzero.
+
+One parameterized SELECT follows each document's active pointer to a same-document `READY` index, its owned revision and its chunks. Retained inactive versions are excluded. The statement observes one publication snapshot. A later publication can change the active pointer.
+
+Eligibility requires exact JSONB equality for provider, tagged or otherwise explicitly supplied model name, lowercase SHA-256 digest and numeric dimension 768. Both [migration 003](../migrations/003_knowledge_registry.sql) and the [ORM schema](../app/vector_db/registry_models.py) require non-null configuration text. Their `ck_indexes_dimension` constraint evaluates `configuration::jsonb` on writes, so invalid JSON cannot be stored. Decoding requires no predicate ordering assumption. Missing keys, JSON nulls and wrong scalar types cannot match the validated values. The reader never parses dimension text as an integer. Different preparation settings remain eligible because the full configuration fingerprint is provenance only.
+
+The reader orders eligible chunks by exact cosine distance ascending, then document UUID, index UUID and chunk ordinal, with the limit applied in SQL. It returns a tuple of immutable `RetrievedChunk` values with raw distance, document ID, display name, publication generation, revision ID, content digest, original source name, index ID, configuration digest, ordinal, page number, offsets and text. No matches produce an empty tuple. Errors and cancellation propagate without retries or legacy fallback.
+
+The caller asserts the query vector's embedding identity. The reader cannot establish vector provenance or clinical relevance. Smaller distance indicates closer vectors. Distance is not confidence. There is no relevance threshold, model call or application integration.
+
 ## Sequential ingestion
 
 [RegistryIngestion](../app/vector_db/registry_ingestion.py) takes the reservation, staging and publication services plus an ordered embedding provider. Use the same registry database and lease policy across services. Offline coordinator tests use synthetic providers and mocked Ollama responses. The coordinator has no live upload integration.
@@ -117,6 +129,8 @@ Attempts start at one. `RESERVED` and `STAGING` require both an ownership token 
 A new document starts at generation zero without an active index. A guard rejects document ID changes, generation decreases, jumps larger than one and active pointer changes without an increment. The service enforces readiness and compares the expected generation. Direct SQL writers could bypass these service checks.
 
 ## Verification
+
+The [offline reader tests](../tests/unit/test_registry_retrieval.py) compile the actual SELECT with the PostgreSQL dialect and use synthetic rows and mocked sessions. Run `PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit/test_registry_retrieval.py --tb=short -ra`. SQL execution, database ordering and publication concurrency remain unverified.
 
 Run `PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit/test_ollama_embedding_provider.py tests/unit/test_registry_ingestion.py`. The [adapter tests](../tests/unit/test_ollama_embedding_provider.py) use synthetic clients and HTTPX mock transport to check request serialization, catalog and response validation, invalidation, cancellation and failure classification.
 
