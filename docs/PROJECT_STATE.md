@@ -4,7 +4,17 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.3C2 — [controlled end-to-end retrieval](knowledge-registry.md#controlled-end-to-end-retrieval) passed locally and received independent ChatGPT approval with no blocking defects.** One explicit probe passed in 4.82 seconds on top of `9aec1a0`. Six synthetic PDFs and six queries used 12 embedding attempts. All six expected documents ranked first (MRR 1.000000), with the same top-three results as C1 raw text. This is limited synthetic evidence. C1 and C2 are ready for a combined PR. Hosted CI and merge remain pending. No application activation occurred.
+**Phase 10.4 — standalone hybrid retrieval implementation and local verification are complete.** The combined commit, PR, hosted CI, merge and application activation remain pending. The registry remains outside live ingestion and retrieval.
+
+**Phase 10.4B — [standalone hybrid query orchestration](knowledge-registry.md#standalone-text-queries) passed independent ChatGPT review.** The reviewed cumulative patch checksum and all nine file hashes matched. Review found no blocking defects and confirmed that the dense query contract and cancellation handling were preserved.
+
+**Phase 10.4A2 — [disposable hybrid verification](knowledge-registry.md#disposable-hybrid-verification) passed independent ChatGPT review.** The cumulative patch checksum and all eight file hashes matched. A1 production code and unit tests remained unchanged. No blocking defects were identified. All 7 hybrid and 13 dense PostgreSQL cases passed.
+
+**Phase 10.4A1 — [standalone hybrid reader](knowledge-registry.md#standalone-hybrid-retrieval) passed independent ChatGPT review.** The patch checksum and all seven file hashes matched. No blocking defects were identified. Offline checks covered SQL compilation and mocked execution.
+
+**Phase 10.3 closed without activation.** [PR #24](https://github.com/24ishan/sentinel-health-agent/pull/24) merged head `ac1e2cc` into `main` at `3d6670f`. PR CI #15 and main push CI #16 succeeded. These hosted checks covered the offline gates. Migration 003 remains unapplied on the application database. Live ingestion and retrieval remain unchanged.
+
+**Phase 10.3C2 — [controlled end-to-end retrieval](knowledge-registry.md#controlled-end-to-end-retrieval) passed locally and received independent ChatGPT approval with no blocking defects.** One explicit probe passed in 4.82 seconds on top of `9aec1a0`. Six synthetic PDFs and six queries used 12 embedding attempts. All six expected documents ranked first (MRR 1.000000), with the same top-three results as C1 raw text. This is limited synthetic evidence. No application activation occurred.
 
 **Phase 10.3C1 — the [controlled preprocessing comparison](knowledge-registry.md#controlled-preprocessing-comparison) passed independent ChatGPT patch review and was committed as `9aec1a0`.** Four requests to the existing Ollama adapter produced 24 validated synthetic embeddings in a 15.296-second run including cleanup. Raw text achieved 6/6 top-1 accuracy and 1.000000 MRR. Paired prefixes achieved 5/6 and 0.916667 MRR. These six questions do not establish general quality or settle preprocessing compatibility. No database was used. The raw-text baseline and configuration hashes remain unchanged.
 
@@ -71,7 +81,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Prepare the combined Phase 10.3C1/C2 PR with the preprocessing comparison, end-to-end retrieval evidence and verification limitations.
+1. Prepare one combined Phase 10.4 commit and PR targeting `main`. Run the full offline quality gates in hosted PR CI.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction
@@ -79,6 +89,12 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+Phase 10.4B on top of `3d6670f` passed all 249 focused query and reader unit tests in 1.98 seconds. Ruff lint and formatting checks passed on seven Python files. Synthetic providers and mocked readers exercised both query services. PostgreSQL suites were not rerun. End-to-end hybrid behavior, retrieval quality, model-specific preprocessing compatibility, performance and deployment remain unverified. No activation occurred.
+
+Phase 10.4A2 on top of `3d6670f` passed 20 disposable cases in 8.71 seconds on PostgreSQL 17.8 and pgvector 0.8.1. The first database run passed 18 and failed two new display-name expectations in 8.62 seconds. Only test expectations changed before the rerun. The suites used fresh ORM databases, verified container ownership, loopback ports, tmpfs storage and cleanup. Hybrid ranks, citations, extreme magnitudes, publication visibility and unchanged registry and synthetic legacy row versions passed. Separate reads bracketed the publication commit. A commit during an in-flight SELECT was not tested. No live data, migration, model or application integration was exercised. Retrieval quality and performance remain unverified.
+
+Phase 10.4A1 local verification on top of `3d6670f` passed all 158 focused hybrid, dense and query unit tests in 1.10 seconds. Ruff lint and format checks passed on four Python files. No database, model or service was contacted. That offline run did not exercise PostgreSQL. The most recent hosted baseline is main CI #16 at `3d6670f`, before these local changes.
 
 Phase 10.3C2 used the pinned Ollama adapter and a fresh disposable PostgreSQL 17.8 ORM database with pgvector 0.8.1. Six active ready indexes each held one chunk. All 36 distances agreed with the independent Python calculation within `1e-5` (maximum absolute error `1.33460715812e-7`, no near-ties). Citation provenance matched and registry snapshots were unchanged by querying. Client closure, temporary PDF removal and owned container and tmpfs cleanup were verified. No live registry migration or application data access occurred. Model-specific preprocessing compatibility and clinical relevance remain unresolved.
 

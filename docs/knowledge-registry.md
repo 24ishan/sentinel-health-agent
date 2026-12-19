@@ -13,15 +13,20 @@ Use [IndexConfiguration](../app/vector_db/registry_contracts.py) to produce comp
 
 ## Standalone text queries
 
-Construct [RegistryQuery](../app/vector_db/registry_query.py) with a dedicated, explicitly initialized `OrderedEmbeddingProvider`, a `RegistryRetrieval` reader, an expected `EmbeddingIdentity` and an optional finite positive `request_timeout` in seconds (default 60). The caller owns provider initialization and cleanup. Use one instance sequentially and do not share its provider with concurrent requests or ingestion.
+Choose one of the [standalone query services](../app/vector_db/registry_query.py) explicitly. Both require a dedicated, initialized `OrderedEmbeddingProvider`, the corresponding reader, an expected `EmbeddingIdentity` and an optional finite positive `request_timeout` in seconds (default 60). The caller owns provider initialization and cleanup. Use one instance sequentially and do not share its provider with concurrent requests or ingestion.
+
+- `RegistryQuery(provider, reader, expected)` calls [RegistryRetrieval](#standalone-dense-retrieval) with `search(vector, expected, limit)` and returns `tuple[RetrievedChunk, ...]`.
+- `RegistryHybridQuery(provider, reader, expected)` calls [RegistryHybridRetrieval](#standalone-hybrid-retrieval) with `search(query, vector, expected, limit)` and returns `tuple[HybridHit, ...]`. The lexical input is the exact same text supplied for embedding. Neither service selects a model or switches retrieval modes.
 
 Call `await service.search_text(query, limit=5)`. A query must be a nonblank UTF-8 encodable string of at most 4,096 characters without NUL. The limit must be an integer from 1 through 32, excluding booleans. Validation precedes dependency calls.
 
 The raw-text baseline sends the exact supplied text, including whitespace, in one `embed((query,))` call. It adds no prefixes and performs no trimming or truncation. Whether a particular model requires different query and document preprocessing remains unresolved. Matching identities alone cannot demonstrate preprocessing compatibility or retrieval quality.
 
-The provider must report a valid identity matching the expected provider, model name, SHA-256 and dimension before and after embedding. Missing or mismatched identity or an invalid response raises `ProviderError` before retrieval. The service validates exactly one finite, nonzero 768-dimensional float32 vector and passes it with the expected identity and limit to the [reader](#standalone-dense-retrieval). It returns the reader's tuple unchanged, including a legitimate empty tuple.
+The provider must report a valid identity matching the expected provider, model name, SHA-256 and dimension before and after embedding. Missing or mismatched identity or an invalid response raises `ProviderError` before retrieval. Both services validate exactly one finite, nonzero 768-dimensional float32 vector and return the reader's tuple unchanged, including a legitimate empty tuple.
 
-One absolute cooperative deadline covers embedding and retrieval. Pending caller cancellation takes precedence over expiry, then the underlying failure, including when a dependency catches cancellation and returns or raises a different error. Cooperative deadlines cannot forcibly stop remote work. Provider and database failures propagate without retries, fallback or synthesized results. The service performs no caching or answer generation and has no application wiring.
+One absolute cooperative deadline covers embedding and retrieval. Pending caller cancellation takes precedence over expiry, then the underlying failure, including when a dependency catches cancellation and returns or raises a different error. Both services check for late successes and failures even before the timeout callback runs. Cooperative deadlines cannot forcibly stop remote work or guarantee detection if a dependency explicitly clears pending cancellation. Provider and database failures propagate without retries, fallback or synthesized results. The service performs no caching or answer generation and has no application wiring.
+
+[Offline query tests](../tests/unit/test_registry_query.py) exercise both entry points with synthetic embeddings and mocked readers. Phase 10.4B passed independent ChatGPT review with no blocking defects. The hybrid query service has no end-to-end model or database verification. The [disposable PostgreSQL checks](#disposable-hybrid-verification) exercised the reader directly.
 
 ### Controlled preprocessing comparison
 
@@ -94,6 +99,21 @@ Deployment requires the target database to provide the `l2_normalize(vector)` fu
 The reader orders eligible chunks by cosine distance ascending, then document UUID, index UUID and chunk ordinal, with the limit applied in SQL. The reader returns a tuple of immutable `RetrievedChunk` values with raw distance, document ID, display name, publication generation, revision ID, content digest, original source name, index ID, configuration digest, ordinal, page number, offsets and text. No matches produce an empty tuple. Errors and cancellation propagate without retries or legacy fallback.
 
 The caller asserts the query vector's embedding identity. The reader cannot establish vector provenance or clinical relevance. Smaller distance indicates closer vectors. Distance is not confidence. There is no relevance threshold, model call or application integration.
+
+## Standalone hybrid retrieval
+
+Construct [RegistryHybridRetrieval](../app/vector_db/registry_hybrid.py) with an async session factory and call `await reader.search(query, query_vector, identity, limit=5)`. The caller supplies the original query and asserts that the vector represents it under the supplied identity. Before opening a session the reader applies the [text query](#standalone-text-queries) validation rules, the strict integer limit of 1–32 and the [dense reader](#standalone-dense-retrieval) identity and vector checks. It calls no provider.
+
+One parameterized SELECT gives both branches a single publication snapshot. The shared eligible rows use the dense reader's active READY pointer, ownership joins, exact JSONB identity predicates, citation fields and cosine distance with both operands normalized. Each branch selects up to 32 chunks using one-based positional ranks. Ties in each branch and in the final result use ascending document UUID, index UUID and ordinal.
+
+- Dense candidates sort by increasing cosine distance.
+- Lexical candidates require `to_tsvector` of chunk content to match (`@@`) the bound raw text parsed by `plainto_tsquery`. Both use fixed `pg_catalog.simple`. Candidates sort by decreasing `ts_rank_cd`. Plain queries require all surviving terms. Common English words can survive, and punctuation can split identifiers. No tokens or no matches leave this branch empty.
+
+A full outer join pairs candidates by `(index_id, ordinal)`. Each present rank contributes `1.0 / (60 + rank)` to reciprocal rank fusion. Missing ranks contribute zero. The reader returns up to the requested limit in descending score order. An empty lexical branch preserves dense order. No eligible chunks yield `()`. There is no relevance threshold, retry or fallback. Errors and cancellation propagate.
+
+Each immutable `HybridHit` contains a `chunk` with the complete `RetrievedChunk` citation and exact cosine distance, even for lexical-only candidates. Separate fields expose `fusion_score`, `dense_rank` and `lexical_rank`. A rank is `None` when absent from that branch's top 32. The score describes rank agreement and position, without any confidence interpretation.
+
+[Offline tests](../tests/unit/test_registry_hybrid.py) compile PostgreSQL SQL and mock execution. The [disposable hybrid verification](#disposable-hybrid-verification) covers PostgreSQL execution on synthetic data. The candidate bounds limit fusion to 64 distinct chunks but do not bound scanning or sorting costs. No new index or migration is required. The [hybrid query service](#standalone-text-queries) is standalone. Application activation remains pending.
 
 ## Sequential ingestion
 
@@ -205,6 +225,25 @@ A new document starts at generation zero without an active index. A guard reject
 The [query tests](../tests/unit/test_registry_query.py) use a synthetic provider and mocked reader. Run `PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit/test_registry_query.py --tb=short -ra` for input, forwarding, identity, response, deadline and cancellation checks.
 
 The [offline reader tests](../tests/unit/test_registry_retrieval.py) compile the actual SELECT with the PostgreSQL dialect and use synthetic rows and mocked sessions. Run `PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit/test_registry_retrieval.py --tb=short -ra`.
+
+### Disposable hybrid verification
+
+Independent ChatGPT review of Phase 10.4A1 matched the cumulative patch checksum and seven file hashes and reported no blocking defects. Phase 10.4A2 added the [hybrid suite](../tests/integration/test_registry_hybrid_postgres.py) using the existing [dense retrieval fixtures](../tests/integration/test_registry_retrieval_postgres.py). Run only with separate authorization for disposable PostgreSQL.
+
+```bash
+PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=1 SENTINEL_TEST_KAFKA=0 python -m pytest -q -s tests/integration/test_registry_hybrid_postgres.py tests/integration/test_registry_retrieval_postgres.py --tb=short -ra
+```
+
+The first database run passed 18 cases and failed two in 8.62 seconds. The new eligibility and replacement tests incorrectly expected the replacement filename as the document display name. Reservations seed that name on initial insertion. The corrected tests independently assert the original display name and the replacement revision's source name. Production code and fixtures stayed unchanged.
+
+The rerun passed **20 cases in 8.71 seconds** (7 hybrid, 13 dense) on PostgreSQL 17.8 with pgvector 0.8.1. Each module used its own verified local container with `--pull=never`, generated credentials, a random loopback port and tmpfs-only storage. Each case used a fresh identity-checked ORM database. Both containers and their tmpfs storage passed cleanup checks.
+
+- For `ecg!`, dense and lexical ranks (3, 1) scored 0.032266458495966696, ahead of (2, 2) at 0.03225806451612903. The tests check scores against independent ranks within absolute error `1e-14`. Only the chunk containing both terms matched `ECG, rate` lexically. The common word `the` matched two chunks.
+- A 64-chunk corpus exercised disjoint and overlapping top-32 lists, tied scores, duplicate text across documents and limits 1, 5, 31 and 32. Lexical-only hits retained distance 2 and no dense rank. Absent terms and punctuation alone preserved dense order. An empty registry returned an empty tuple.
+- Inactive, staging and incompatible populations of 32 each could not displace the eligible replacement. Query scales `1e-30` and `1e30` with mixed stored magnitudes gave distances 2, 0 and 1 in fused ordinal order 0, 2, 1.
+- A separate reader saw all three old chunks while publication awaited commit and all three replacements afterward. Both rank sequences and citations matched each generation. These were separate reads before and after commit. No commit was triggered during an in-flight SELECT. Retrieval left all four registry tables and a synthetic legacy table unchanged, including `xmin`.
+
+Independent ChatGPT review of Phase 10.4A2 matched the cumulative patch checksum and all eight file hashes and found no blocking defects. These checks establish behavior for the tested synthetic cases only. They used no migration, application database, existing corpus or model. Real-world retrieval quality, performance and deployment compatibility remain unverified.
 
 ### Disposable retrieval verification
 

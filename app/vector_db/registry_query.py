@@ -1,9 +1,11 @@
 """Sequential raw-text queries with a dedicated, already initialized provider."""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from math import isfinite
+from typing import TypeVar
 
+from app.vector_db.registry_hybrid import HybridHit, RegistryHybridRetrieval
 from app.vector_db.registry_ingestion import (
     EmbeddingIdentity,
     OrderedEmbeddingProvider,
@@ -13,8 +15,11 @@ from app.vector_db.registry_retrieval import (
     RegistryRetrieval,
     RetrievedChunk,
     _validate_identity,
+    _validate_query,
 )
 from app.vector_db.registry_staging import _float32
+
+_Result = TypeVar("_Result")
 
 
 def _checkpoint(deadline: float) -> None:
@@ -36,16 +41,12 @@ def _single_vector(response: Sequence[Sequence[float]]) -> tuple[float, ...]:
         raise ProviderError("Invalid query embedding") from exc
 
 
-class RegistryQuery:
-    """Use one provider per sequential caller. The caller owns its lifecycle."""
-
+class _TextQuery:
     def __init__(
         self,
         provider: OrderedEmbeddingProvider,
-        reader: RegistryRetrieval,
         expected: EmbeddingIdentity,
-        *,
-        request_timeout: float = 60,
+        request_timeout: float,
     ) -> None:
         _validate_identity(expected)
         if (
@@ -55,7 +56,6 @@ class RegistryQuery:
         ):
             raise ValueError("Expected a finite positive timeout in seconds")
         self._provider = provider
-        self._reader = reader
         self._expected = expected
         self._timeout = request_timeout
 
@@ -68,19 +68,13 @@ class RegistryQuery:
         if actual != self._expected:
             raise ProviderError("Unexpected embedding identity")
 
-    async def search_text(
-        self, query: str, limit: int = 5
-    ) -> tuple[RetrievedChunk, ...]:
-        if (
-            not isinstance(query, str)
-            or len(query) > 4096
-            or not query.strip()
-            or "\x00" in query
-        ):
-            raise ValueError("Expected 1–4096 characters of nonblank query text")
-        query.encode("utf-8")
-        if type(limit) is not int or not 1 <= limit <= 32:
-            raise ValueError("Expected an integer limit from 1 to 32")
+    async def _search(
+        self,
+        query: str,
+        limit: int,
+        retrieve: Callable[[tuple[float, ...]], Awaitable[_Result]],
+    ) -> _Result:
+        _validate_query(query, limit)
 
         deadline = asyncio.get_running_loop().time() + self._timeout
         async with asyncio.timeout_at(deadline):
@@ -96,7 +90,7 @@ class RegistryQuery:
                 self._check_provider()
                 vector = _single_vector(response)
                 _checkpoint(deadline)
-                results = await self._reader.search(vector, self._expected, limit)
+                results = await retrieve(vector)
             except asyncio.CancelledError:
                 if not asyncio.current_task().cancelling():
                     _checkpoint(deadline)
@@ -106,3 +100,49 @@ class RegistryQuery:
                 raise
             _checkpoint(deadline)
             return results
+
+
+class RegistryQuery(_TextQuery):
+    """Use one provider per sequential caller. The caller owns its lifecycle."""
+
+    def __init__(
+        self,
+        provider: OrderedEmbeddingProvider,
+        reader: RegistryRetrieval,
+        expected: EmbeddingIdentity,
+        *,
+        request_timeout: float = 60,
+    ) -> None:
+        super().__init__(provider, expected, request_timeout)
+        self._reader = reader
+
+    async def search_text(
+        self, query: str, limit: int = 5
+    ) -> tuple[RetrievedChunk, ...]:
+        return await self._search(
+            query,
+            limit,
+            lambda vector: self._reader.search(vector, self._expected, limit),
+        )
+
+
+class RegistryHybridQuery(_TextQuery):
+    """Use one provider per sequential caller. The caller owns its lifecycle."""
+
+    def __init__(
+        self,
+        provider: OrderedEmbeddingProvider,
+        reader: RegistryHybridRetrieval,
+        expected: EmbeddingIdentity,
+        *,
+        request_timeout: float = 60,
+    ) -> None:
+        super().__init__(provider, expected, request_timeout)
+        self._reader = reader
+
+    async def search_text(self, query: str, limit: int = 5) -> tuple[HybridHit, ...]:
+        return await self._search(
+            query,
+            limit,
+            lambda vector: self._reader.search(query, vector, self._expected, limit),
+        )
