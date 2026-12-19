@@ -33,7 +33,7 @@ $sentinel-prepare-pr Prepare a checkpoint and a PR draft against main.
 
 [Review](.agents/skills/sentinel-review/SKILL.md) is read-only.
 [Verification](.agents/skills/sentinel-verify/SKILL.md) requires separate approval for disposable integration tests.
-[Preparation](.agents/skills/sentinel-prepare-pr/SKILL.md) also accepts checkpoint-only or PR-only requests and proposes changes without staging or publishing them.
+[Preparation](.agents/skills/sentinel-prepare-pr/SKILL.md) checks documentation against the changes and verification evidence. It supports checkpoint-only and PR-only requests and reports gaps without editing, staging or publishing anything.
 
 ### CI and local verification
 
@@ -51,7 +51,7 @@ SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit --tb=s
 
 ## 🏗️ Architecture
 
-The feature branch implements three independent backend processes. Both workers ran against local application infrastructure during [controlled verification](docs/alert-persistence-foundation.md#controlled-activation-e6). All application processes were shut down afterward. [Project state](docs/PROJECT_STATE.md) tracks verification and deployment separately.
+The backend runs as three independent processes. FastAPI serves requests, the ingestion worker persists alerts and the enrichment worker generates advice. See [controlled local verification and shutdown](docs/alert-persistence-foundation.md#controlled-activation-e6) and [project state](docs/PROJECT_STATE.md) for deployment status and evidence limits.
 
 ```text
 Simulator → Kafka → ingestion worker → PostgreSQL ← enrichment worker → pgvector + Ollama
@@ -157,11 +157,19 @@ sentinel-health-agent/
 │   │   ├── config.py                  # Env config with required/optional validation
 │   │   └── retry.py                   # Async retry with exponential backoff + jitter
 │   └── vector_db/
+│       ├── document_preparation.py    # Offline PDF preparation
+│       ├── registry_contracts.py      # Revision identity and indexing configuration
+│       ├── registry_models.py         # Separate knowledge registry metadata
+│       ├── registry_reservations.py   # Explicit reservations, retries and failure fencing
+│       ├── registry_staging.py        # Lease renewal, chunk batches and completeness checks
+│       ├── registry_publication.py    # Atomic publication and explicit activation
+│       ├── registry_ingestion.py      # Sequential PDF ingestion with an injected provider
+│       ├── ollama_embedding_provider.py  # Ordered embeddings with model identity checks
 │       ├── ingest_pdf.py              # PostgresRAGManager — PDF → pgvector pipeline
 │       └── data/
 │           └── tachycardia_1.pdf      # Sample clinical knowledge PDF
 ├── docs/                              # Project state and persistence contracts
-├── migrations/                        # Reviewed SQL migrations
+├── migrations/                        # SQL migrations
 ├── tests/                             # Unit and opt-in integration suites
 ├── simulator.py                       # Kafka vitals producer (round-robin)
 ├── init_db.py                         # DB schema setup
@@ -173,9 +181,21 @@ sentinel-health-agent/
 
 ---
 
+## Offline PDF preparation
+
+[`document_preparation.py`](app/vector_db/document_preparation.py) works independently of upload, retrieval, models and storage. Pass `PdfSource(path, source_name)` with a local `Path` and the original filename. `prepare_pdf` hashes and parses one byte snapshot. Neither the SHA-256 digest nor the filename identifies a logical document.
+
+Preparation version 1 uses strict pypdf parsing and fixed windows of 1,000 characters with 100 characters of overlap by default. `PreparationConfig` records both settings and the version on each prepared document. Windows can split words and differ from the live recursive splitter. Pages start at 1 and include blank pages. Chunk ordinals start at 0 across the document. Offsets are zero-based Python string slices `[start:end]` in each page's extracted text. Whitespace-only windows are omitted. There is no OCR.
+
+`prepare_batch` accepts up to 16 inputs and raises `ValueError` before opening files if the batch exceeds that limit. It returns one `PreparedDocument` or `PreparationFailure` per input in order, including duplicates. Unreadable files, invalid names, parser failures, encryption, empty extraction and limit violations produce per-file failures. Each PDF is limited to 16 MiB and 4,096 windows totaling at most 4 million characters including overlap. These limits do not bound the parser's internal memory use or runtime.
+
+Run the synthetic tests with `PYTHON_DOTENV_DISABLED=1 python -m pytest -q tests/unit/test_document_preparation.py`.
+
 ## 🗄️ Database Schema
 
 The [ORM models](app/backend/models.py) define four application tables for fresh installations. The RAG service manages the knowledge store separately.
+
+The [knowledge registry](docs/knowledge-registry.md) defines a separate schema for documents, revisions, indexing versions and chunks. The [sequential ingestion coordinator](docs/knowledge-registry.md#sequential-ingestion) combines preparation, reservations, supplied embeddings, staging and atomic publication. The [Ollama embedding adapter](docs/knowledge-registry.md#ollama-embedding-adapter) verifies a tagged model and digest around each batch. Its tests use synthetic responses. Explicit activation can restore a retained version. The registry remains outside application initialization and the live upload and retrieval paths.
 
 | Table | Purpose |
 | --- | --- |
@@ -231,7 +251,7 @@ For a verified new database, enable pgvector and create the four ORM tables, inc
 python init_db.py
 ```
 
-`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has both migration schemas.
+`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has the schemas from migrations 001 and 002.
 
 ### 6. Controlled startup and shutdown
 

@@ -4,7 +4,27 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 9.1E6E — controlled local activation and shutdown verified on 18 December 2026. Branch review and merge remain pending.**
+**Phase 10.2 — the standalone document registry and ingestion foundation is locally complete.** PR preparation, hosted CI and merge remain pending. Migration 003 was exercised only on disposable PostgreSQL. No live registry migration or application integration was performed. Live upload and retrieval remain unchanged.
+
+**Phase 10.2E3B — [controlled Ollama verification](knowledge-registry.md#controlled-ollama-verification) passed locally at `7d55ea8` and received independent approval.** Four synthetic embedding requests took 12.386 seconds including catalog checks and comparison. All six vectors passed registry validation. Each matching cosine rounded to 1.000000 and ranked above all nonmatches (maximum 0.497535). The observed digest was stable. Independent provenance, universal ordering, retrieval compatibility and deployment remain unverified.
+
+**Phase 10.2E3A — the [Ollama embedding adapter](knowledge-registry.md#ollama-embedding-adapter) passed independent patch review and received approval.** All 119 affected offline tests passed in 1.69 seconds (64 adapter and 55 coordinator cases). Focused Ruff lint and formatting checks passed on three Python files. Synthetic clients and mock transport exercised the adapter without a live server. That offline run did not verify model provenance, server ordering or retrieval compatibility. Application wiring is unchanged.
+
+**Phase 10.2E1–E2 — [sequential registry ingestion](knowledge-registry.md#sequential-ingestion) and disposable end-to-end verification passed independent review and received approval, including the provider cancellation correction.** The implementation was committed locally as `f9c5032`. After the correction, all 164 affected offline preparation and registry tests passed, including 53 coordinator tests. Ruff lint and formatting checks passed on the three new Python files. Live upload and retrieval remain unchanged.
+
+**Phase 10.2D — [atomic publication and explicit activation](knowledge-registry.md#atomic-publication-and-explicit-activation) passed independent review and received approval.** The implementation was committed locally as `c5b0e5f`. All 20 offline publication tests and 32 staging regression tests passed in 0.37 seconds. All 17 disposable PostgreSQL publication tests passed in 6.89 seconds. Ruff lint and formatting checks passed on the four affected Python files.
+
+**Phase 10.2C — [chunk staging, lease renewal and completeness checks](knowledge-registry.md#chunk-staging-and-lease-renewal) passed independent review and received approval.** All 32 focused offline tests passed in 0.32 seconds and all 16 disposable PostgreSQL tests passed in 8.80 seconds. Ruff lint and formatting checks passed on the three new Python files. The implementation was committed locally as `95ad483`.
+
+**Phase 10.2B — [registry reservations and retries](knowledge-registry.md#reservations-and-retries) passed independent review and received approval.** The implementation was committed locally as `bcca529`. All 23 focused offline tests passed in 0.30 seconds and all 8 disposable PostgreSQL tests passed in 4.75 seconds. Ruff lint and formatting checks passed on the three new Python files.
+
+**Phase 10.2A — the revised [knowledge registry schema and typed contracts](knowledge-registry.md) passed independent review and were committed locally at `8ec7e23`.** All 20 focused offline tests passed in 0.29 seconds and all 22 disposable PostgreSQL tests passed in 2.39 seconds. Ruff lint and formatting checks passed on the four registry Python files.
+
+**Phase 10.1 — [offline document preparation](../README.md#offline-pdf-preparation)** passed independent patch review with no blocking defects at documentation checkpoint `ed362fb` and was committed locally as `d14a02d` on `feat/document-preparation`. All 16 focused offline tests and both focused Ruff checks passed. No Phase 10 hosted CI, merge or deployment is recorded.
+
+**Phase 9.1A–E is complete.** [PR #20](https://github.com/24ishan/sentinel-health-agent/pull/20) merged controlled alert activation into `main` at `841c42b`. [Hosted CI run #8](https://github.com/24ishan/sentinel-health-agent/actions/runs/50256181212) succeeded on the push to `main` at that commit.
+
+Controlled local activation and shutdown were verified on 18 December 2026 at `4ec48cc`. That exercise covered synthetic data on local infrastructure. Wider deployment remains unverified.
 
 **AI-assisted development workflow — W1 through W5 complete.**
 
@@ -21,7 +41,7 @@ W3.2 verified a clean Python 3.11 installation, `pip check` and 221 passing unit
 - **9.1A** established stable event identities, alert enrichment state and readers that can display alerts while advice is unavailable.
 - **9.1B** added standalone validation and idempotent alert persistence without requiring retrieval or inference.
 - **9.1C** added durable rejection handling and a Kafka coordinator with manual acknowledgments, ordered partition processing and recovery tests. PR #17 merged this work.
-- **9.1D** adds the PostgreSQL enrichment store (D1, `48f1ed8`), independent advice generation (D2, `d5cb07b`) and bounded standalone worker (D3, `dcaa74b`). D4 verifies their interaction on fresh and migrated disposable databases. See the [worker contract](alert-persistence-foundation.md#phase-91d-durable-enrichment).
+- **9.1D** added the PostgreSQL enrichment store (D1, `48f1ed8`), independent advice generation (D2, `d5cb07b`) and bounded standalone worker (D3, `dcaa74b`). D4 verified their interaction on fresh and migrated disposable databases. PR #19 merged enrichment. See the [worker contract](alert-persistence-foundation.md#phase-91d-durable-enrichment).
 - **9.1E1–E4** covered architecture inspection, isolated configuration (`ab409fb`), independent FastAPI (`80421a8`) and standalone ingestion (`9fb0123`).
 - **9.1E5A** prepared explicit simulator configuration and the four-record demo (`f7b55ee`).
 - **9.1E5B** assembled FastAPI and both workers in a disposable integration scenario (`4ec48cc`).
@@ -33,12 +53,26 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Review `feat/controlled-alert-activation` against local `main` at `576bdf7`. Main includes the persistence and delivery work through 9.1D (PR #19 merged enrichment). The 9.1E runtime changes remain on the feature branch. Confirm hosted CI before merging.
-2. Keep broader Phase 9 closure separate from this local result. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
+1. Prepare the PR for the standalone document registry and ingestion foundation, including verification evidence and limitations.
+2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
+
+## Long-term direction
+
+Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
 
-On the existing application database, **both migration schemas are applied and verified. Do not rerun either migration.** Fresh ORM schema creation and disposable integration runs do not establish deployment status. Consult the [migration and recovery notes](alert-persistence-foundation.md#deployment-and-recovery) before planning any database work.
+Before the provider cancellation correction, Phase 10.2E2 passed all 5 ingestion tests in 2.69 seconds on disposable PostgreSQL 17.8 with a fresh ORM schema, synthetic PDFs and synthetic ordered vectors. The PostgreSQL suite was not rerun after the correction. The fixture verified container ownership, tmpfs-only storage, random loopback binding and cleanup. A 65-page input exercised batches of 32, 32 and 1. Failed replacement preserved the prior active version. Lost acknowledgment was simulated after commit. Real transport loss, process crashes, live model identity, retrieval compatibility and deployment remain unverified. No application database, existing corpus or migration was used.
+
+Phase 10.2D passed all 17 publication tests in 6.89 seconds on disposable PostgreSQL 17.8 with a fresh ORM schema, synthetic manifests and supplied vectors. The fixture verified isolated container ownership, tmpfs storage, loopback binding and cleanup. Lost acknowledgment was simulated after real commits. Actual transport loss and process crashes remain untested. Activation checks stored structure without an original manifest. No application database, migration, real model, reader or deployment was exercised.
+
+Phase 10.2C passed all 16 staging tests in 8.80 seconds on disposable PostgreSQL 17.8 using a fresh ORM schema, synthetic manifests and supplied vectors. The fixture verified container ownership, tmpfs-only storage, a random loopback port and cleanup. Tests included lease expiry during blocked renewal and reset. No migration, application data, real PDF, model, publication or live reader was exercised. Completeness does not establish embedding provenance or retrieval quality.
+
+Phase 10.2B passed all 8 reservation tests in 4.75 seconds on disposable PostgreSQL 17.8 with a fresh registry ORM schema. The fixture verified container ownership, random loopback binding, generated credentials, tmpfs storage and cleanup. Lost acknowledgment was simulated after commit. No live migration, application database, real corpus, model or deployment was exercised.
+
+On the existing application database, **migrations 001 and 002 are applied and verified. Do not rerun either migration.** Fresh ORM schema creation and disposable integration runs do not establish deployment status. Consult the [migration and recovery notes](alert-persistence-foundation.md#deployment-and-recovery) before planning any database work.
+
+**Migration 003 was exercised only on disposable PostgreSQL 17.8.** After correcting an ORM numeric default discrepancy, all 22 registry integration tests passed in 2.39 seconds. Fresh ORM and migration schemas matched. Checks covered constraints, identity guards, rollback and preservation of three synthetic legacy rows. The fixture verified unique container ownership, tmpfs-only data storage, a random loopback port, generated credentials and cleanup. No application database, legacy corpus or model was accessed. This run does not verify live data or deployment.
 
 E6 ended with 2 patients, 2 histories, 129 legacy alerts, one completed alert, one durable rejection, 473 embeddings and zero queued jobs. The controlled group was empty at offset 4 with zero lag. This records a local exercise only.
 

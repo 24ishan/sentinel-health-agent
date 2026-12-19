@@ -8,7 +8,13 @@ These are the canonical engineering rules for developers and AI assistants.
 2. Use the current request to determine scope. Documentation provides context and never authorizes future work.
 3. Consult subsystem documentation as needed and inspect the relevant source before proposing changes. Avoid unrelated audits.
 
-Update project state when a milestone completes, deployment status changes, priorities shift or a new regression baseline is established. Routine sessions need no entry. Keep detailed contracts and verification commands in subsystem documentation.
+## Documentation workflow
+
+- For every implementation task, assess which user instructions, architecture descriptions, contracts, examples and verification procedures the change affects. Update affected documentation in the same scope without waiting for a separate request. When a procedure changes, update the instructions and skills that rely on it.
+- Describe implemented architecture in stable terms in the README. Keep detailed contracts and verification commands in subsystem documentation. Link to project state for current milestones and priorities. Avoid duplicating status or editing unaffected files.
+- After a verified merge, CI result or activation, reconcile the milestone, roadmap and verification baseline in project state. Update it when deployment status or priorities change or a new regression baseline is established. Routine sessions need no entry.
+- Use Git history for merges and hosted CI results for the specific revision and event. Distinguish local checks, hosted checks, controlled activation and wider deployment. Preserve historical evidence and limitations. Never record planned events as completed.
+- Before declaring work ready, compare the full change with affected documentation, instructions, skills and verification evidence. Check links and examples, resolve contradictions in scope and report any remaining gaps.
 
 ## 1. Project Context
 

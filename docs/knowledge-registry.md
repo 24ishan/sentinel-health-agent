@@ -1,0 +1,133 @@
+# Knowledge registry
+
+[RegistryBase](../app/vector_db/registry_models.py) owns separate PostgreSQL metadata. [Migration 003](../migrations/003_knowledge_registry.sql) defines the same four tables and identity guards in a single transaction. Both require pgvector to be installed already. Neither path runs from `init_db.py`, application startup, upload or retrieval. The migration does not read or alter legacy vectors or alert tables.
+
+## Identity and configuration
+
+- **Document** — supply the same UUID on every retry and replacement. The display name can change. A filename or digest cannot establish logical ownership.
+- **Revision** — a document UUID and the SHA-256 of the PDF bytes identify a revision. A second document may use the same content. The first insert records the original PDF basename in `source_name` and a timezone-aware `created_at` defaulting to PostgreSQL `now()`. A trigger rejects revision updates. Retries and renames reuse the existing revision and preserve both fields. The name is provenance only.
+- **Index** — a revision and configuration SHA-256 identify an indexing version. An update trigger freezes the index UUID, document and revision IDs, canonical configuration and digest, and expected chunk and page counts. Lifecycle state, attempts, token, lease expiry and captured generation remain available for guarded updates. Composite foreign keys tie the index to its revision's document and the active pointer to an index of that same document.
+- **Chunk** — the primary key is the index UUID and zero-based ordinal. Page numbers start at one. The exclusive end offset minus the start offset must equal the content length in characters. Each embedding has 768 dimensions.
+
+Use [IndexConfiguration](../app/vector_db/registry_contracts.py) to produce compact, recursively key-sorted JSON encoded as UTF-8. It includes the preparation version, size and overlap, parser name and version, embedding provider, model name, resolved lowercase SHA-256 digest and dimension. Preserve the exact text for hashing. The database checks its digest, required keys, model digest format and dimension. The typed contract supplies canonical serialization and validates inputs. No model is contacted or authenticated. Equal vector dimensions alone do not establish compatibility.
+
+## Sequential ingestion
+
+[RegistryIngestion](../app/vector_db/registry_ingestion.py) takes the reservation, staging and publication services plus an ordered embedding provider. Use the same registry database and lease policy across services. Offline coordinator tests use synthetic providers and mocked Ollama responses. The coordinator has no live upload integration.
+
+1. Supply an `IngestionRequest` with a stable document UUID, `PdfSource` and `IndexConfiguration`. Use `ingest_one` or `ingest_batch`. A batch accepts at most 16 distinct document IDs and checks the entire request list before opening files. It processes one document at a time in order. Each publication commits independently.
+2. The coordinator checks the configured parser against `pypdf` and its imported version. It prepares one byte snapshot on a worker thread. Keep the original file available. For an explicit retry, supply `retry=True`, the same configuration and the original `expected_content_sha256`. A missing file or changed digest stops that input before reservation. Submit intentional replacements as new revisions with the same document ID.
+3. The provider exposes its resolved identity locally without I/O. Provider, model name, SHA-256 and dimension must match before reservation, around each embedding call and before publication. This checks reported metadata only. The provider must preserve input order and bind the reported identity to its output. Neither property can be proved by counting vectors.
+4. Only `ACQUIRED` proceeds to staging. Before each embedding attempt, the coordinator renews the lease. It calls the provider outside registry transactions with up to 32 texts, checks exact response cardinality and validates float32 vectors. After the last batch it renews again and calls `RegistryPublication.publish` for the final manifest check and atomic switch.
+
+Each outcome identifies the document and reports a preparation, reservation, ingestion or publication status. It includes the snapshot hash, index ID and generation when available. Non-acquiring reservations skip embedding, including completed inactive versions. Expected provider failures use the current lease to mark failure when possible. A staging or publication rejection stops that input. Later batch items can proceed.
+
+The default call timeout is 60 seconds. The default per-document budget is 900 seconds. Both are cooperative. After each embedding call, the coordinator checks for pending cancellation and expired deadlines before accepting a result, classifying a provider error or retrying. This applies even when the provider catches cancellation and raises `ProviderError`, `TransientProviderError` or `TimeoutError`.
+
+Caller cancellation and document expiry stop intake with `CancelledError` and `TimeoutError`, respectively, without marking the attempt failed. If only the call deadline expires or the provider raises `TimeoutError` within budget, the coordinator reports `PROVIDER_TIMEOUT` when the failure write succeeds. Only an in-budget `TransientProviderError` permits a second call for the same batch. The configurable limit is one or two total calls.
+
+Unexpected errors and uncertain database outcomes propagate and stop further intake. Cancellation cannot forcibly stop synchronous PDF parsing in a thread or guarantee that a database commit was interrupted.
+
+After an uncertain commit, resubmit the same identity, bytes and configuration with `retry=False` and the original expected digest. Inspect the durable reservation result before requesting a new attempt. No failure write compensates for an ambiguous publication. Earlier completed files remain committed.
+
+## Ollama embedding adapter
+
+Construct [OllamaEmbeddingProvider](../app/vector_db/ollama_embedding_provider.py) with a caller-owned `ollama.AsyncClient` configured for an explicit endpoint and an immutable `EmbeddingIdentity`. Use one adapter per sequential caller. Keep the client configuration fixed. All four HTTPX timeouts (connect, read, write and pool) must be finite and positive. The pinned Ollama 0.6.1 client defaults to unbounded timeouts and has no public timeout accessor. The adapter checks `client._client.timeout` and fails closed if that interface is unavailable.
+
+1. Set provider to `ollama`, dimension to 768 and model name to an exact, case-sensitive tagged name such as `local/encoder:v1`. Supply a trusted 64-character lowercase hexadecimal SHA-256 digest. No tag inference, digest prefixes or model downloads are supported.
+2. Await `initialize()` before handing the adapter to the coordinator. The catalog must contain well-formed tagged names and digests and exactly one match for the requested name. The digest must equal the expected value. The synchronous `identity` property reads only the verified local state. Initialization does not probe vector dimensions.
+3. For each tuple of 1–32 nonblank texts, the adapter checks the catalog, calls `embed` once with `truncate=False`, requires the exact response model and rechecks the catalog before returning vectors. It requires one vector per input and preserves the returned sequence. The coordinator validates dimension, finiteness and nonzero float32 values before storage.
+4. A catalog transport, JSON decoding or schema validation failure rejects the current batch but may leave the previously verified identity cached. The next attempt still requires a fresh catalog check. A failed post-check discards the entire embedding response.
+5. Once the catalog is decoded, missing, malformed, ambiguous or changed model identity invalidates the adapter. A missing or mismatched model name in the embedding response also invalidates it. Explicitly initialize the adapter again against the original expectation before reuse. A deliberate model change requires a new expected identity and matching index configuration.
+
+The adapter propagates cancellation and performs no retries. HTTPX timeouts become `TimeoutError`. Connection failures surfaced as `ConnectionError`, HTTPX network and remote protocol errors, and Ollama status codes 429, 502, 503 and 504 become `TransientProviderError`. Other Ollama response errors, JSON decoding errors and schema validation failures become terminal `ProviderError`. Unexpected exceptions propagate. The coordinator's call budget includes both catalog reads. Initialization occurs separately.
+
+**Evidence limits.** The embedding response reports a name without a digest. Before-and-after checks cannot guarantee immutable execution provenance or exclude temporary model replacement during inference. A matching count does not prove server ordering. The controlled check below covers ordering and vector validation for three inputs only. Digest semantics, retrieval compatibility, truncation behavior and server-side cancellation remain unverified. No application path uses this adapter.
+
+### Controlled Ollama verification
+
+Phase 10.2E3B at `7d55ea8` exercised the adapter directly against the authorized Windows Ollama server. The initial catalog contained one matching entry, `nomic-embed-text:latest`, with observed digest `0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f`. This server-reported value supplied the expected digest for the run. It has no independent provenance verification.
+
+The adapter initialized with provider `ollama` and dimension 768. The exact tagged name and digest matched across 10 catalog reads (discovery, initialization and two per embedding request). All four embedding responses reported the exact model name. The explicit async client disabled environment proxies and redirects and used 10-second connect, write and pool timeouts and a 60-second read timeout.
+
+The run took **12.386 seconds** including discovery, initialization, validation and comparison. The batch returned three vectors in 10.827 seconds. The individual calls returned one vector each in 1.325, 0.045 and 0.045 seconds, respectively. Call timings include catalog checks and vector validation. All six vectors contained 768 finite coordinates and passed the registry's nonzero float32 validation.
+
+1. A sailboat crossed the quiet bay.
+2. Fresh bread cooled on a kitchen rack.
+3. The telescope tracked a distant comet.
+
+Cosine similarities between returned batch positions and individual requests, rounded to nine decimal places:
+
+| Batch position | Individual 1 | Individual 2 | Individual 3 |
+| --- | ---: | ---: | ---: |
+| 1 | 1.000000000 | 0.429104842 | 0.497534788 |
+| 2 | 0.429104842 | 1.000000000 | 0.379313968 |
+| 3 | 0.497534788 | 0.379313968 | 1.000000000 |
+
+Each unrounded diagonal score met the 0.999 minimum and strictly exceeded every nonmatching score in its row and column. The third score exceeded 1 by floating-point roundoff (1.0000000000000002). Positional ordering held for this batch. This observation cannot establish a universal API guarantee.
+
+The run excluded model replacement, digest addressing, oversized inputs and cancellation. It used no database, existing embeddings, real documents or application integration.
+
+## Reservations and retries
+
+Construct [RegistryReservations](../app/vector_db/registry_reservations.py) with an async SQLAlchemy session factory using PostgreSQL READ COMMITTED. All callers should use the same policy. The defaults are `lease_seconds=300` and `max_attempts=3`, including the first grant. Both settings require positive 32-bit integers. The database stores attempts and lease expiry. The budget belongs to the service.
+
+`await service.reserve(document_id, prepared, config)` validates preparation settings, manifest counts and chunk positions before opening a transaction. The caller supplies trusted preparation output and parser/model identities. The service does not reread PDF bytes or authenticate these identities. It seeds the display name from the original basename, locks the document before the index and uses conflict-safe inserts with separate lookups. It captures the current generation only on initial insertion.
+
+| Reservation status | Effect |
+| --- | --- |
+| `ACQUIRED` | Only this result carries a lease with a fresh UUID token, index ID, attempt, captured generation and database expiry. |
+| `IN_PROGRESS` | An unexpired owner retains the attempt, even on explicit retry. |
+| `ALREADY_ACTIVE`, `COMPLETED_INACTIVE` | The index is ready. The active pointer stays unchanged. |
+| `RETRY_REQUIRED` | A failed or expired attempt has budget left. Only `retry=True` grants another attempt. |
+| `EXHAUSTED` | No further attempts under the configured budget. |
+| `CONFLICT` | Canonical configuration or counts disagree, an unfinished index is active, or its captured generation is stale. |
+
+Database errors propagate. If commit acknowledgment is uncertain, replay the original identity and inputs with the default `retry=False`. A committed live lease stays unavailable to the replayer until expiry. No token is recovered. Retrying never refreshes the captured generation or deletes staged chunks. Only beginning staging for the new attempt resets its earlier chunks.
+
+`await service.mark_failed(lease)` locks the index and then checks PostgreSQL wall time, attempt, status and token in the update. Success clears ownership and returns true. Lost or expired ownership returns false. Neither operation writes chunks or changes the active pointer.
+
+## Chunk staging and lease renewal
+
+After an `ACQUIRED` result, construct `StagingTarget(document_id, result.revision_id, result.lease, prepared, config)`. Use [RegistryStaging](../app/vector_db/registry_staging.py) with the same session factory and lease policy as reservations. Each operation locks the document before the index, rejects active indexes and stale generations, then checks the token, attempt and PostgreSQL clock after locking. The revision digest, canonical configuration, fingerprint and expected counts must agree. A final ownership check inside the transaction catches expiry during chunk operations.
+
+| Async operation | Contract |
+| --- | --- |
+| `begin(target)` | For a valid `RESERVED` attempt, delete only this index's earlier chunks and transition to `STAGING` atomically. Repeating it in `STAGING` preserves work. |
+| `store_batch(target, items)` | In `STAGING`, accept 1–32 pairs of prepared chunk and supplied embedding. Require 768 finite coordinates and a nonzero vector after float32 conversion. Return the number of new ordinals. Exact replays insert nothing. Content, provenance or vector conflicts abort the whole batch. |
+| `verify_complete(target)` | In `STAGING`, compare the ordered rows against every expected ordinal, page, offset and text value. Missing, extra, incorrect or zero-vector rows return false. Success leaves the index in `STAGING`. |
+| `renew(target)` | Return an updated lease for the same live reserved or staging attempt. Use the later of the current expiry and database time plus the configured duration (default 300 seconds). Renewal is explicit. |
+
+Invalid inputs raise validation errors. `ChunkConflict` signals conflicting data and `StagingRejected` signals a rejected registry identity, owner or state. Database failures propagate. The service trusts the supplied preparation output and vector origin. It cannot reconstruct the PDF from a digest or verify that a model produced the embeddings. Completeness applies to the supplied manifest at check time.
+
+## Atomic publication and explicit activation
+
+Construct [RegistryPublication](../app/vector_db/registry_publication.py) with the same session factory. Both operations lock the document before the target index and hold shared locks on its chunks through transaction end. Each pointer change increments the generation once. Previously active indexes remain `READY` with their chunks and embeddings intact.
+
+- **First publication.** `await publisher.publish(target)` takes the staging target. It checks the revision, configuration, attempt, captured generation and live `STAGING` ownership. It repeats the exact manifest comparison from `verify_complete` inside this transaction. After any chunk lock wait it checks lease freshness again. Marking the index `READY`, clearing the lease and switching the pointer and generation commit together. Success returns `PUBLISHED` and the new generation.
+- **Activation or rollback.** `await publisher.activate(document_id, index_id, expected_generation)` requires a same-document `READY` index. It checks row count, contiguous ordinals, page bounds, offsets, nonblank content and nonzero vectors. Without a supplied manifest it cannot detect every change to text or provenance. A pointer change requires the exact current generation and returns `ACTIVATED`. Switching away and back advances the generation twice, so stale writers cannot rely on the pointer alone.
+- **Recovery.** After uncertain commit, replay the same request with its original inputs. Only a live staging owner can publish. For a matching completed attempt, publication replay checks identity and the exact manifest and returns the current generation with `ALREADY_ACTIVE` or `READY_INACTIVE`. It never reactivates an index. Cleared tokens cannot prove which caller committed. Activation of the current pointer returns `ALREADY_ACTIVE` without writing for the current generation or the immediately preceding one. Other stale requests are rejected. Never silently substitute a newer generation.
+
+Registry validation failures raise `PublicationRejected`. Database errors propagate. Failures before commit roll back both writes. Live retrieval still uses legacy storage.
+
+## Database safeguards
+
+Attempts start at one. `RESERVED` and `STAGING` require both an ownership token and a lease expiry. `READY` and `FAILED` require both fields to be null. These constraints describe row shape. They do not enforce transition order, lease freshness or completeness.
+
+A new document starts at generation zero without an active index. A guard rejects document ID changes, generation decreases, jumps larger than one and active pointer changes without an increment. The service enforces readiness and compares the expected generation. Direct SQL writers could bypass these service checks.
+
+## Verification
+
+Run `PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit/test_ollama_embedding_provider.py tests/unit/test_registry_ingestion.py`. The [adapter tests](../tests/unit/test_ollama_embedding_provider.py) use synthetic clients and HTTPX mock transport to check request serialization, catalog and response validation, invalidation, cancellation and failure classification.
+
+The [offline coordinator tests](../tests/unit/test_registry_ingestion.py) cover batch preflight, provider responses, deadlines, cancellation and propagation of uncertain writes. The [disposable ingestion suite](../tests/integration/test_registry_ingestion_postgres.py) runs synthetic PDFs through the actual services on the isolated PostgreSQL 17 ORM fixture. It verifies ordered multi-batch output, no open registry transaction during embedding, failed replacement and retry, source and model mismatch, cancellation, duplicate handling and replay after simulated acknowledgment loss.
+
+The [offline publication tests](../tests/unit/test_registry_publication.py) cover activation inputs and retained chunk structure. The [disposable publication suite](../tests/integration/test_registry_publication_postgres.py) exercises competing publishers, lease expiry during chunk locking, changes after successful staging verification, preservation of retained versions, rollback, stale generations and retry after simulated acknowledgment loss. It injects a database error after both writes to verify transactional rollback.
+
+The [offline staging tests](../tests/unit/test_registry_staging.py) check input limits and float32 validation before database access. The [disposable staging suite](../tests/integration/test_registry_staging_postgres.py) uses synthetic manifests and vectors on the reservation fixture's fresh ORM schema. It covers reset isolation, duplicate begin, replay and batch rollback, protected indexes, manifest discrepancies, renewal and expiry during index and chunk lock waits. It does not exercise publication or live readers.
+
+The [offline reservation tests](../tests/unit/test_registry_reservations.py) cover validation and simulate conflicting metadata after a fingerprint match. The [disposable reservation suite](../tests/integration/test_registry_reservations_postgres.py) uses a fresh registry ORM schema, synthetic inputs and independent connections. It observes blocking during duplicate requests, retry races and a failure write waiting past expiry. A test wrapper raises after a genuine commit to simulate a lost acknowledgment. Actual network failures and process crashes remain untested.
+
+The [offline tests](../tests/unit/test_knowledge_registry.py) use synthetic identities and compile DDL without connecting to PostgreSQL. Run with `PYTHON_DOTENV_DISABLED=1 python -m pytest -q tests/unit/test_knowledge_registry.py`.
+
+The [disposable schema tests](../tests/integration/test_knowledge_registry_postgres.py) require separate approval and the existing isolated PostgreSQL 17 fixture. They compare ORM and migration catalogs, exercise constraints and triggers, check rollback on a late object collision and compare three synthetic legacy rows across schema creation. The local PostgreSQL 17.8 run passed all 22 cases. Exact catalog comparison exposed a quoted ORM generation default. The ORM now uses numeric SQL literals for generation and attempts. Column definitions including defaults, constraints, triggers and trigger functions matched after correction. Invalid manifest inserts check named constraints independently of the update guard. Tests also verified first-name retention, lifecycle field updates, rollback and preservation of the three synthetic rows. These tests cannot establish preservation on the application database. See [project state](PROJECT_STATE.md#deployment-and-verification-baseline) for verification status.
