@@ -4,7 +4,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import and_, bindparam, cast, select
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import and_, bindparam, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -70,7 +71,13 @@ class RegistryRetrieval:
         vector = _float32(query_vector)
         doc, index = KnowledgeDocument, KnowledgeIndex
         revision, chunk = KnowledgeRevision, KnowledgeChunk
-        distance = chunk.embedding.cosine_distance(vector).label("cosine_distance")
+        # Normalize both operands before pgvector's float32 cosine accumulation.
+        # The explicit cast selects the vector overload of l2_normalize.
+        vector_type = Vector(VECTOR_DIMENSION)
+        query = bindparam("query_vector", vector, type_=vector_type)
+        stored = func.l2_normalize(chunk.embedding, type_=vector_type)
+        supplied = func.l2_normalize(cast(query, vector_type), type_=vector_type)
+        distance = stored.cosine_distance(supplied).label("cosine_distance")
         # Both schemas enforce ck_indexes_dimension via configuration::jsonb
         # on every write. Use JSONB equality to retain scalar types.
         config = cast(index.configuration, JSONB)

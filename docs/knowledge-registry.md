@@ -19,7 +19,11 @@ One parameterized SELECT follows each document's active pointer to a same-docume
 
 Eligibility requires exact JSONB equality for provider, tagged or otherwise explicitly supplied model name, lowercase SHA-256 digest and numeric dimension 768. Both [migration 003](../migrations/003_knowledge_registry.sql) and the [ORM schema](../app/vector_db/registry_models.py) require non-null configuration text. Their `ck_indexes_dimension` constraint evaluates `configuration::jsonb` on writes, so invalid JSON cannot be stored. Decoding requires no predicate ordering assumption. Missing keys, JSON nulls and wrong scalar types cannot match the validated values. The reader never parses dimension text as an integer. Different preparation settings remain eligible because the full configuration fingerprint is provenance only.
 
-The reader orders eligible chunks by exact cosine distance ascending, then document UUID, index UUID and chunk ordinal, with the limit applied in SQL. It returns a tuple of immutable `RetrievedChunk` values with raw distance, document ID, display name, publication generation, revision ID, content digest, original source name, index ID, configuration digest, ordinal, page number, offsets and text. No matches produce an empty tuple. Errors and cancellation propagate without retries or legacy fallback.
+The reader computes `l2_normalize(embedding) <=> l2_normalize(CAST(:query_vector AS vector(768)))` in the SELECT. The bound vector has an explicit SQL type to select the vector overload. Normalizing both operands temporarily before cosine accumulation addresses the [observed magnitude failures](#disposable-retrieval-verification). The stored coordinates and input validation are unchanged.
+
+Deployment requires the target database to provide the `l2_normalize(vector)` function. Its availability was verified only on pgvector 0.8.1 in disposable PostgreSQL 17.8. Availability on the application database remains unverified.
+
+The reader orders eligible chunks by cosine distance ascending, then document UUID, index UUID and chunk ordinal, with the limit applied in SQL. The reader returns a tuple of immutable `RetrievedChunk` values with raw distance, document ID, display name, publication generation, revision ID, content digest, original source name, index ID, configuration digest, ordinal, page number, offsets and text. No matches produce an empty tuple. Errors and cancellation propagate without retries or legacy fallback.
 
 The caller asserts the query vector's embedding identity. The reader cannot establish vector provenance or clinical relevance. Smaller distance indicates closer vectors. Distance is not confidence. There is no relevance threshold, model call or application integration.
 
@@ -130,7 +134,48 @@ A new document starts at generation zero without an active index. A guard reject
 
 ## Verification
 
-The [offline reader tests](../tests/unit/test_registry_retrieval.py) compile the actual SELECT with the PostgreSQL dialect and use synthetic rows and mocked sessions. Run `PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit/test_registry_retrieval.py --tb=short -ra`. SQL execution, database ordering and publication concurrency remain unverified.
+The [offline reader tests](../tests/unit/test_registry_retrieval.py) compile the actual SELECT with the PostgreSQL dialect and use synthetic rows and mocked sessions. Run `PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit/test_registry_retrieval.py --tb=short -ra`.
+
+### Disposable retrieval verification
+
+The [retrieval suite](../tests/integration/test_registry_retrieval_postgres.py) requires separate authorization. Run only with the local PG17 fixture:
+
+```bash
+PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=1 SENTINEL_TEST_KAFKA=0 python -m pytest -q -s tests/integration/test_registry_retrieval_postgres.py --tb=short -ra
+```
+
+The Phase 10.3A2 run against `86fa1f1` recorded **7 passed, 4 failed in 4.55 seconds** on PostgreSQL 17.8 and pgvector 0.8.1. Each case used a fresh database and ORM schema in the same verified, uniquely owned container. The fixture used the local image with `--pull=never`, generated credentials, a random loopback port, verified database identity, bounded waits and tmpfs-only data storage. Container and tmpfs cleanup passed.
+
+The passing cases covered empty results, active pointers to non-ready states, exclusion of inactive ready versions, typed JSONB identity comparisons, closer incompatible candidates excluded before the limit, different preparation settings, duplicate synthetic PDFs under distinct document IDs, provenance and deterministic document/ordinal ties. Only one index can be active per document, so an independent index-ID tie cannot arise here. A closer synthetic legacy row was excluded. Registry and sentinel snapshots including row versions were unchanged.
+
+Real reservation, staging and publication services exercised first publication, failed and successful replacements and explicit historical activation. A bounded event barrier paused a replacement after its writes and before commit. A distinct backend read all three old chunks at generation 1 before the writer was released. A new search after commit read all three replacement chunks at generation 2. The test did not overlap commit with an in-flight SELECT.
+
+The cosine probes used ordinal 2 for the parallel vector, 1 for the orthogonal vector and 0 for the opposing vector. The expected ordered distances were 0, 1 and 2 within absolute tolerance `1e-6`. All inputs were finite, nonzero and representable in float32.
+
+| Query scale | Stored scale | Returned ordinals | Returned distances | Result |
+| --- | --- | --- | --- | --- |
+| 1 | 1 | 2, 1, 0 | 0, 1, 2 | Pass |
+| 1e-30 | 1 | 2, 0, 1 | 0, 2, NaN | Fail |
+| 1 | 1e-30 | 2, 0, 1 | 0, 2, NaN | Fail |
+| 1e30 | 1 | 0, 1, 2 | 1, 1, 1 | Fail |
+| 1 | 1e30 | 0, 1, 2 | 1, 1, 1 | Fail |
+
+The original failures affected SQL ordering before the limit. A finite-result check alone would miss the large-magnitude failure. The original run made no changes to stored vectors or production behavior.
+
+#### Read-time normalization results
+
+The local correction against `86fa1f1` passed **13 disposable tests in 4.91 seconds** on PostgreSQL 17.8 with pgvector 0.8.1. The fixture verified a separate owned container, loopback binding, tmpfs storage and cleanup, with one fresh ORM database per case. The original 11 cases retained their assertions. All five axis probes returned ordinals 2, 1, 0 with distances 0, 1, 2.
+
+Two additional 768-coordinate dense cases compared returned distances with an independent Python double-precision calculation using `math.fsum` for the dot product and `math.hypot` for the norms. The mixed query alternated scales of `1e30` and `1e-30`. The three candidates used large, ordinary and small scales. The absolute tolerance of `1e-5` allows for float32 conversion, normalization and accumulation over 768 terms while remaining well below the observed score gaps.
+
+| Dense inputs | Reference distances in rank order | Returned distances | Maximum absolute error |
+| --- | --- | --- | --- |
+| Ordinary | 0.101858744, 0.989499319, 1.709058460 | 0.101858568, 0.989499321, 1.709058523 | 1.75e-7 |
+| Mixed extremes | 0.367725063, 0.998420650, 1.505312949 | 0.367725190, 0.998420647, 1.505312859 | 1.28e-7 |
+
+Both dense cases ranked ordinals 2, 1, 0. With SQL `LIMIT 1`, each returned ordinal 2 of the eligible index despite a closer, incompatible index containing the query vector. These are synthetic observations. Rounding can still change near-ties or erase small components. The cost of normalizing candidates at read time has not been benchmarked. Live corpus behavior, model compatibility, clinical relevance and deployment remain unverified.
+
+### Other registry verification
 
 Run `PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit/test_ollama_embedding_provider.py tests/unit/test_registry_ingestion.py`. The [adapter tests](../tests/unit/test_ollama_embedding_provider.py) use synthetic clients and HTTPX mock transport to check request serialization, catalog and response validation, invalidation, cancellation and failure classification.
 

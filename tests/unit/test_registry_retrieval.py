@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 from uuid import uuid4
 
 import pytest
+from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
 
@@ -89,9 +90,12 @@ def test_statement(sessions):
     params = compiled.params
     assert statement.is_select
     assert sql.startswith(
-        "SELECT chunks.embedding <=> %(embedding_1)s AS cosine_distance"
+        "SELECT l2_normalize(chunks.embedding) <=> "
+        "l2_normalize(CAST(%(query_vector)s AS VECTOR(768))) AS cosine_distance"
     )
-    assert params["embedding_1"] == tuple(VECTOR)
+    assert params["query_vector"] == tuple(VECTOR)
+    vector_type = compiled.binds["query_vector"].type
+    assert isinstance(vector_type, Vector) and vector_type.dim == 768
     assert [c.key for c in statement.selected_columns] == list(
         RetrievedChunk.__dataclass_fields__
     )
