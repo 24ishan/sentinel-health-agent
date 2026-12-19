@@ -4,9 +4,13 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
+**Phase 10.3C1 — the [controlled preprocessing comparison](knowledge-registry.md#controlled-preprocessing-comparison) awaits independent review.** Four requests to the existing Ollama adapter produced 24 validated synthetic embeddings in a 15.296-second run including cleanup. Raw text achieved 6/6 top-1 accuracy and 1.000000 MRR. Paired prefixes achieved 5/6 and 0.916667 MRR. These six questions do not establish general quality or settle preprocessing compatibility. No database was used. The raw-text baseline and configuration hashes remain unchanged.
+
+**Phase 10.3B merged without activation.** [PR #23](https://github.com/24ishan/sentinel-health-agent/pull/23) merged head `8a45c1c` into `main` at `52d5be7`. [PR CI #13](https://github.com/24ishan/sentinel-health-agent/actions/runs/50532171006) succeeded for the PR head and [main CI #14](https://github.com/24ishan/sentinel-health-agent/actions/runs/50532380717) succeeded on the merge push. The controlled comparison was separate from hosted CI.
+
 **Phase 10.3B — [standalone query orchestration](knowledge-registry.md#standalone-text-queries) passed offline verification and received independent approval.** Independent ChatGPT patch review found no blocking defects. All 91 focused offline tests passed in 1.22 seconds. Ruff lint and formatting checks passed on both new files.
 
-Verification covered orchestration only, using synthetic embeddings and a mocked reader. No database or model was contacted. Deadlines are cooperative and cannot forcibly stop remote work. The orchestrator cannot guarantee detection of caller cancellation if a dependency explicitly clears its cancellation state. Model-specific query and document preprocessing compatibility and real retrieval quality remain unresolved. No hosted CI result is recorded for this increment, and no live activation occurred.
+Phase 10.3B offline verification covered orchestration only, using synthetic embeddings and a mocked reader. No database or model was contacted. Deadlines are cooperative and cannot forcibly stop remote work. The orchestrator cannot guarantee detection of caller cancellation if a dependency explicitly clears its cancellation state. Model-specific query and document preprocessing compatibility and real retrieval quality remain unresolved.
 
 **Phase 10.3A merged without activation.** [PR #22](https://github.com/24ishan/sentinel-health-agent/pull/22) merged head `ba2f808` into `main` at `605fbd5`. [PR CI #11](https://github.com/24ishan/sentinel-health-agent/actions/runs/50441198000) succeeded for the PR head and [main CI #12](https://github.com/24ishan/sentinel-health-agent/actions/runs/50441570394) succeeded on the merge push. These hosted checks covered offline quality gates. Migration 003 remains unapplied on the application database. Live ingestion and retrieval are unchanged.
 
@@ -65,7 +69,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Prepare the PR for standalone query orchestration, including the offline verification evidence and limitations of the raw-text baseline.
+1. Independently review the Phase 10.3C1 comparison and its limitations before considering C2.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction

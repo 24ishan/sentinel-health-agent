@@ -23,6 +23,31 @@ The provider must report a valid identity matching the expected provider, model 
 
 One absolute cooperative deadline covers embedding and retrieval. Pending caller cancellation takes precedence over expiry, then the underlying failure, including when a dependency catches cancellation and returns or raises a different error. Cooperative deadlines cannot forcibly stop remote work. Provider and database failures propagate without retries, fallback or synthesized results. The service performs no caching or answer generation and has no application wiring.
 
+### Controlled preprocessing comparison
+
+Phase 10.3C1 used the [explicit retrieval probe](../tests/integration/registry_retrieval_probe.py) on the local branch based on `52d5be7`. The script contains the frozen fictional documents D1–D6, questions Q1–Q6 and sole expected ID Dn for each Qn. Preserve these fixtures for reuse. The script is outside pytest discovery and hosted CI execution. Only run it with explicit authorization and the approved base URL supplied at invocation.
+
+```bash
+env -u OLLAMA_API_KEY -u OLLAMA_HOST PYTHON_DOTENV_DISABLED=1 PYTHONPATH=. python -B -u tests/integration/registry_retrieval_probe.py --endpoint '<authorized-base-url>'
+```
+
+The adapter initialized with provider `ollama`, model `nomic-embed-text:latest`, dimension 768 and pinned catalog digest `0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f`. The pre-call and post-call catalog checks and exact response model checks passed. The digest came from an earlier observation, without independent provenance verification.
+
+Four sequential requests returned six vectors each. Raw documents took 9.847 s, raw questions 4.505 s, documents prefixed with `search_document:` plus one space 0.403 s and questions prefixed with `search_query:` plus one space 0.309 s. All 24 vectors passed the registry float32 validator. Total elapsed time was 15.296 s through client closure. The run disabled environment proxies and redirects, used finite transport timeouts, 60-second cooperative call budgets and a 180-second overall budget. No retries occurred. The probe saves neither vectors nor endpoint.
+
+The probe checked parallel, orthogonal and opposing unit vectors against distances 0, 1 and 2. It ranked all six documents per question by ascending cosine distance using Python double-precision `math.fsum` and `math.hypot`, breaking ties by ascending document ID. Ranks start at one. Mean reciprocal rank (MRR) averages the reciprocal of the expected document's rank.
+
+| Question | Expected | Raw rank | Raw top three | Paired rank | Paired top three |
+| --- | --- | ---: | --- | ---: | --- |
+| Q1 | D1 | 1 | D1 D2 D5 | 1 | D1 D2 D5 |
+| Q2 | D2 | 1 | D2 D1 D5 | 1 | D2 D1 D5 |
+| Q3 | D3 | 1 | D3 D4 D6 | 2 | D4 D3 D6 |
+| Q4 | D4 | 1 | D4 D3 D5 | 1 | D4 D3 D5 |
+| Q5 | D5 | 1 | D5 D6 D1 | 1 | D5 D6 D4 |
+| Q6 | D6 | 1 | D6 D5 D3 | 1 | D6 D5 D3 |
+
+Raw text achieved 6/6 top-1 accuracy and 1.000000 MRR. Paired prefixes achieved 5/6 and 0.916667 MRR. For Q3 the paired strategy placed the export instructions ahead of the charging location. These six single-label examples assume positional correspondence and cover one model and one run. Fixed request order and possible warm-up effects preclude a latency comparison. No database search, clinical evaluation or live corpus verification occurred. This observation leaves model-specific preprocessing compatibility unresolved. The raw-text baseline, existing configuration hashes and production behavior are unchanged.
+
 ## Standalone dense retrieval
 
 Construct [RegistryRetrieval](../app/vector_db/registry_retrieval.py) with an async session factory. Call `await reader.search(query_vector, identity, limit=5)`. Before opening a session, the reader checks a strict integer limit of 1–32, a valid `EmbeddingIdentity` and a 768-coordinate vector using the staging validator. Coordinates must remain finite in float32 and the converted vector must be nonzero.
