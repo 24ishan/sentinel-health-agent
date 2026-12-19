@@ -4,7 +4,9 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.3C1 — the [controlled preprocessing comparison](knowledge-registry.md#controlled-preprocessing-comparison) awaits independent review.** Four requests to the existing Ollama adapter produced 24 validated synthetic embeddings in a 15.296-second run including cleanup. Raw text achieved 6/6 top-1 accuracy and 1.000000 MRR. Paired prefixes achieved 5/6 and 0.916667 MRR. These six questions do not establish general quality or settle preprocessing compatibility. No database was used. The raw-text baseline and configuration hashes remain unchanged.
+**Phase 10.3C2 — [controlled end-to-end retrieval](knowledge-registry.md#controlled-end-to-end-retrieval) passed locally and received independent ChatGPT approval with no blocking defects.** One explicit probe passed in 4.82 seconds on top of `9aec1a0`. Six synthetic PDFs and six queries used 12 embedding attempts. All six expected documents ranked first (MRR 1.000000), with the same top-three results as C1 raw text. This is limited synthetic evidence. C1 and C2 are ready for a combined PR. Hosted CI and merge remain pending. No application activation occurred.
+
+**Phase 10.3C1 — the [controlled preprocessing comparison](knowledge-registry.md#controlled-preprocessing-comparison) passed independent ChatGPT patch review and was committed as `9aec1a0`.** Four requests to the existing Ollama adapter produced 24 validated synthetic embeddings in a 15.296-second run including cleanup. Raw text achieved 6/6 top-1 accuracy and 1.000000 MRR. Paired prefixes achieved 5/6 and 0.916667 MRR. These six questions do not establish general quality or settle preprocessing compatibility. No database was used. The raw-text baseline and configuration hashes remain unchanged.
 
 **Phase 10.3B merged without activation.** [PR #23](https://github.com/24ishan/sentinel-health-agent/pull/23) merged head `8a45c1c` into `main` at `52d5be7`. [PR CI #13](https://github.com/24ishan/sentinel-health-agent/actions/runs/50532171006) succeeded for the PR head and [main CI #14](https://github.com/24ishan/sentinel-health-agent/actions/runs/50532380717) succeeded on the merge push. The controlled comparison was separate from hosted CI.
 
@@ -69,7 +71,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Independently review the Phase 10.3C1 comparison and its limitations before considering C2.
+1. Prepare the combined Phase 10.3C1/C2 PR with the preprocessing comparison, end-to-end retrieval evidence and verification limitations.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction
@@ -77,6 +79,8 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+Phase 10.3C2 used the pinned Ollama adapter and a fresh disposable PostgreSQL 17.8 ORM database with pgvector 0.8.1. Six active ready indexes each held one chunk. All 36 distances agreed with the independent Python calculation within `1e-5` (maximum absolute error `1.33460715812e-7`, no near-ties). Citation provenance matched and registry snapshots were unchanged by querying. Client closure, temporary PDF removal and owned container and tmpfs cleanup were verified. No live registry migration or application data access occurred. Model-specific preprocessing compatibility and clinical relevance remain unresolved.
 
 The corrected 10.3A2 run used 13 fresh ORM databases on PostgreSQL 17.8 with pgvector 0.8.1. The original five magnitude cases and two additional dense comparisons passed. Both dense cases returned the nearest eligible result at limit one. Finite precision can still affect close scores. Performance and live corpus behavior remain unmeasured.
 
