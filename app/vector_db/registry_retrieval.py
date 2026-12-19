@@ -54,6 +54,79 @@ def _validate_identity(identity: EmbeddingIdentity) -> None:
         raise ValueError("Only 768-dimensional embeddings are supported")
 
 
+def _validate_limit(limit: int) -> None:
+    if type(limit) is not int or not 1 <= limit <= 32:
+        raise ValueError("Expected an integer limit from 1 to 32")
+
+
+def _validate_query(query: str, limit: int) -> None:
+    if (
+        not isinstance(query, str)
+        or len(query) > 4096
+        or not query.strip()
+        or "\x00" in query
+    ):
+        raise ValueError("Expected 1–4096 characters of nonblank query text")
+    query.encode("utf-8")
+    _validate_limit(limit)
+
+
+def _eligible_chunks(vector: tuple[float, ...], identity: EmbeddingIdentity):
+    doc, index = KnowledgeDocument, KnowledgeIndex
+    revision, chunk = KnowledgeRevision, KnowledgeChunk
+    # Normalize both operands before pgvector's float32 cosine accumulation.
+    # The explicit cast selects the vector overload of l2_normalize.
+    vector_type = Vector(VECTOR_DIMENSION)
+    query = bindparam("query_vector", vector, type_=vector_type)
+    stored = func.l2_normalize(chunk.embedding, type_=vector_type)
+    supplied = func.l2_normalize(cast(query, vector_type), type_=vector_type)
+    distance = stored.cosine_distance(supplied).label("cosine_distance")
+    # Both schemas enforce ck_indexes_dimension via configuration::jsonb
+    # on every write. Use JSONB equality to retain scalar types.
+    config = cast(index.configuration, JSONB)
+    fields = {
+        "embedding_provider": identity.provider,
+        "model_name": identity.model_name,
+        "model_sha256": identity.model_sha256,
+        "dimension": identity.dimension,
+    }
+    return (
+        select(
+            distance,
+            doc.id.label("document_id"),
+            doc.display_name,
+            doc.publication_generation,
+            revision.id.label("revision_id"),
+            revision.content_sha256,
+            revision.source_name,
+            index.id.label("index_id"),
+            index.config_sha256,
+            chunk.ordinal,
+            chunk.page_number,
+            chunk.start_offset,
+            chunk.end_offset,
+            chunk.content,
+        )
+        .select_from(doc)
+        .join(
+            index,
+            and_(index.id == doc.active_index_id, index.document_id == doc.id),
+        )
+        .join(
+            revision,
+            and_(revision.id == index.revision_id, revision.document_id == doc.id),
+        )
+        .join(chunk, chunk.index_id == index.id)
+        .where(
+            index.status == IndexStatus.READY,
+            *(
+                config[key] == bindparam(key, value, type_=JSONB)
+                for key, value in fields.items()
+            ),
+        )
+    )
+
+
 class RegistryRetrieval:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
@@ -65,65 +138,16 @@ class RegistryRetrieval:
         limit: int = 5,
     ) -> tuple[RetrievedChunk, ...]:
         """The caller asserts vector identity. Lower distance means closer vectors."""
-        if type(limit) is not int or not 1 <= limit <= 32:
-            raise ValueError("Expected an integer limit from 1 to 32")
+        _validate_limit(limit)
         _validate_identity(identity)
         vector = _float32(query_vector)
-        doc, index = KnowledgeDocument, KnowledgeIndex
-        revision, chunk = KnowledgeRevision, KnowledgeChunk
-        # Normalize both operands before pgvector's float32 cosine accumulation.
-        # The explicit cast selects the vector overload of l2_normalize.
-        vector_type = Vector(VECTOR_DIMENSION)
-        query = bindparam("query_vector", vector, type_=vector_type)
-        stored = func.l2_normalize(chunk.embedding, type_=vector_type)
-        supplied = func.l2_normalize(cast(query, vector_type), type_=vector_type)
-        distance = stored.cosine_distance(supplied).label("cosine_distance")
-        # Both schemas enforce ck_indexes_dimension via configuration::jsonb
-        # on every write. Use JSONB equality to retain scalar types.
-        config = cast(index.configuration, JSONB)
-        fields = {
-            "embedding_provider": identity.provider,
-            "model_name": identity.model_name,
-            "model_sha256": identity.model_sha256,
-            "dimension": identity.dimension,
-        }
-        statement = (
-            select(
-                distance,
-                doc.id.label("document_id"),
-                doc.display_name,
-                doc.publication_generation,
-                revision.id.label("revision_id"),
-                revision.content_sha256,
-                revision.source_name,
-                index.id.label("index_id"),
-                index.config_sha256,
-                chunk.ordinal,
-                chunk.page_number,
-                chunk.start_offset,
-                chunk.end_offset,
-                chunk.content,
-            )
-            .select_from(doc)
-            .join(
-                index,
-                and_(index.id == doc.active_index_id, index.document_id == doc.id),
-            )
-            .join(
-                revision,
-                and_(revision.id == index.revision_id, revision.document_id == doc.id),
-            )
-            .join(chunk, chunk.index_id == index.id)
-            .where(
-                index.status == IndexStatus.READY,
-                *(
-                    config[key] == bindparam(key, value, type_=JSONB)
-                    for key, value in fields.items()
-                ),
-            )
-            .order_by(distance.asc(), doc.id, index.id, chunk.ordinal)
-            .limit(limit)
-        )
+        statement = _eligible_chunks(vector, identity)
+        statement = statement.order_by(
+            statement.selected_columns.cosine_distance.asc(),
+            KnowledgeDocument.id,
+            KnowledgeIndex.id,
+            KnowledgeChunk.ordinal,
+        ).limit(limit)
         async with self._sessions() as session:
             result = await session.execute(statement)
             return tuple(RetrievedChunk(**row) for row in result.mappings())
