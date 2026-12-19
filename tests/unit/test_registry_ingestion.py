@@ -388,3 +388,44 @@ def test_late_provider_result_is_not_staged(services, item, document_budget):
         reserve.mark_failed.assert_awaited_once()
     stage.store_batch.assert_not_awaited()
     publish.publish.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "drift,status",
+    [
+        (True, IngestionFailure.PROVIDER_FAILED),
+        (False, IngestionFailure.INVALID_RESPONSE),
+    ],
+)
+def test_ollama_batch_rejected_before_staging(services, item, drift, status):
+    import httpx
+    from ollama import EmbedResponse, ListResponse
+
+    from app.vector_db.ollama_embedding_provider import OllamaEmbeddingProvider
+
+    reserve, stage, publish, client = services
+    config = replace(CONFIG, embedding_provider="ollama", model_name="encoder:v1")
+    expected = replace(IDENTITY, provider="ollama", model_name=config.model_name)
+    model = ListResponse.Model(model=config.model_name, digest=config.model_sha256)
+    catalog = ListResponse(models=[model])
+    changed = ListResponse.Model(model=config.model_name, digest="f" * 64)
+    client._client.timeout = httpx.Timeout(5)
+    client.list = AsyncMock(
+        side_effect=[
+            catalog,
+            catalog,
+            ListResponse(models=[changed]) if drift else catalog,
+        ]
+    )
+    client.embed.return_value = EmbedResponse(
+        model=config.model_name, embeddings=[VECTOR if drift else [0.0] * 768]
+    )
+    adapter = OllamaEmbeddingProvider(client, expected)
+    asyncio.run(adapter.initialize())
+    coordinator = RegistryIngestion(reserve, stage, publish, adapter)
+    result = asyncio.run(coordinator.ingest_one(replace(item, config=config)))
+    assert result.status == status
+    client.embed.assert_awaited_once()
+    reserve.mark_failed.assert_awaited_once_with(stage.renew.return_value)
+    stage.store_batch.assert_not_awaited()
+    publish.publish.assert_not_awaited()

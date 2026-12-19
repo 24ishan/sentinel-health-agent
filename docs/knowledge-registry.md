@@ -13,7 +13,7 @@ Use [IndexConfiguration](../app/vector_db/registry_contracts.py) to produce comp
 
 ## Sequential ingestion
 
-[RegistryIngestion](../app/vector_db/registry_ingestion.py) takes the reservation, staging and publication services plus an ordered embedding provider. Use the same registry database and lease policy across services. Only synthetic providers have been exercised. There is no live adapter or upload integration.
+[RegistryIngestion](../app/vector_db/registry_ingestion.py) takes the reservation, staging and publication services plus an ordered embedding provider. Use the same registry database and lease policy across services. Verification uses synthetic providers and mocked Ollama responses. The coordinator has no live upload integration.
 
 1. Supply an `IngestionRequest` with a stable document UUID, `PdfSource` and `IndexConfiguration`. Use `ingest_one` or `ingest_batch`. A batch accepts at most 16 distinct document IDs and checks the entire request list before opening files. It processes one document at a time in order. Each publication commits independently.
 2. The coordinator checks the configured parser against `pypdf` and its imported version. It prepares one byte snapshot on a worker thread. Keep the original file available. For an explicit retry, supply `retry=True`, the same configuration and the original `expected_content_sha256`. A missing file or changed digest stops that input before reservation. Submit intentional replacements as new revisions with the same document ID.
@@ -29,6 +29,20 @@ Caller cancellation and document expiry stop intake with `CancelledError` and `T
 Unexpected errors and uncertain database outcomes propagate and stop further intake. Cancellation cannot forcibly stop synchronous PDF parsing in a thread or guarantee that a database commit was interrupted.
 
 After an uncertain commit, resubmit the same identity, bytes and configuration with `retry=False` and the original expected digest. Inspect the durable reservation result before requesting a new attempt. No failure write compensates for an ambiguous publication. Earlier completed files remain committed.
+
+## Ollama embedding adapter
+
+Construct [OllamaEmbeddingProvider](../app/vector_db/ollama_embedding_provider.py) with a caller-owned `ollama.AsyncClient` configured for an explicit endpoint and an immutable `EmbeddingIdentity`. Use one adapter per sequential caller. Keep the client configuration fixed. All four HTTPX timeouts (connect, read, write and pool) must be finite and positive. The pinned Ollama 0.6.1 client defaults to unbounded timeouts and has no public timeout accessor. The adapter checks `client._client.timeout` and fails closed if that interface is unavailable.
+
+1. Set provider to `ollama`, dimension to 768 and model name to an exact, case-sensitive tagged name such as `local/encoder:v1`. Supply a trusted 64-character lowercase hexadecimal SHA-256 digest. No tag inference, digest prefixes or model downloads are supported.
+2. Await `initialize()` before handing the adapter to the coordinator. The catalog must contain well-formed tagged names and digests and exactly one match for the requested name. The digest must equal the expected value. The synchronous `identity` property reads only the verified local state. Initialization does not probe vector dimensions.
+3. For each tuple of 1–32 nonblank texts, the adapter checks the catalog, calls `embed` once with `truncate=False`, requires the exact response model and rechecks the catalog before returning vectors. It requires one vector per input and preserves the returned sequence. The coordinator validates dimension, finiteness and nonzero float32 values before storage.
+4. A catalog transport, JSON decoding or schema validation failure rejects the current batch but may leave the previously verified identity cached. The next attempt still requires a fresh catalog check. A failed post-check discards the entire embedding response.
+5. Once the catalog is decoded, missing, malformed, ambiguous or changed model identity invalidates the adapter. A missing or mismatched model name in the embedding response also invalidates it. Explicitly initialize the adapter again against the original expectation before reuse. A deliberate model change requires a new expected identity and matching index configuration.
+
+The adapter propagates cancellation and performs no retries. HTTPX timeouts become `TimeoutError`. Connection failures surfaced as `ConnectionError`, HTTPX network and remote protocol errors, and Ollama status codes 429, 502, 503 and 504 become `TransientProviderError`. Other Ollama response errors, JSON decoding errors and schema validation failures become terminal `ProviderError`. Unexpected exceptions propagate. The coordinator's call budget includes both catalog reads. Initialization occurs separately.
+
+**Evidence limits.** The embedding response reports a name without a digest. Before-and-after checks cannot guarantee immutable execution provenance or exclude temporary model replacement during inference. A matching count does not prove server ordering. Actual digest semantics, ordering, vector compatibility, truncation behavior and server-side cancellation remain unverified. No application path uses this adapter.
 
 ## Reservations and retries
 
@@ -79,6 +93,8 @@ Attempts start at one. `RESERVED` and `STAGING` require both an ownership token 
 A new document starts at generation zero without an active index. A guard rejects document ID changes, generation decreases, jumps larger than one and active pointer changes without an increment. The service enforces readiness and compares the expected generation. Direct SQL writers could bypass these service checks.
 
 ## Verification
+
+Run `PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit/test_ollama_embedding_provider.py tests/unit/test_registry_ingestion.py`. The [adapter tests](../tests/unit/test_ollama_embedding_provider.py) use synthetic clients and HTTPX mock transport to check request serialization, catalog and response validation, invalidation, cancellation and failure classification.
 
 The [offline coordinator tests](../tests/unit/test_registry_ingestion.py) cover batch preflight, provider responses, deadlines, cancellation and propagation of uncertain writes. The [disposable ingestion suite](../tests/integration/test_registry_ingestion_postgres.py) runs synthetic PDFs through the actual services on the isolated PostgreSQL 17 ORM fixture. It verifies ordered multi-batch output, no open registry transaction during embedding, failed replacement and retry, source and model mismatch, cancellation, duplicate handling and replay after simulated acknowledgment loss.
 

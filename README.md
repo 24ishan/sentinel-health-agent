@@ -164,6 +164,7 @@ sentinel-health-agent/
 │       ├── registry_staging.py        # Lease renewal, chunk batches and completeness checks
 │       ├── registry_publication.py    # Atomic publication and explicit activation
 │       ├── registry_ingestion.py      # Sequential PDF ingestion with an injected provider
+│       ├── ollama_embedding_provider.py  # Ordered embeddings with model identity checks
 │       ├── ingest_pdf.py              # PostgresRAGManager — PDF → pgvector pipeline
 │       └── data/
 │           └── tachycardia_1.pdf      # Sample clinical knowledge PDF
@@ -194,7 +195,7 @@ Run the synthetic tests with `PYTHON_DOTENV_DISABLED=1 python -m pytest -q tests
 
 The [ORM models](app/backend/models.py) define four application tables for fresh installations. The RAG service manages the knowledge store separately.
 
-The [knowledge registry](docs/knowledge-registry.md) defines a separate schema for documents, revisions, indexing versions and chunks. The [sequential ingestion coordinator](docs/knowledge-registry.md#sequential-ingestion) combines preparation, reservations, supplied embeddings, staging and atomic publication. Its tests use synthetic providers. Explicit activation can restore a retained version. The registry remains outside application initialization and the live upload and retrieval paths.
+The [knowledge registry](docs/knowledge-registry.md) defines a separate schema for documents, revisions, indexing versions and chunks. The [sequential ingestion coordinator](docs/knowledge-registry.md#sequential-ingestion) combines preparation, reservations, supplied embeddings, staging and atomic publication. The [Ollama embedding adapter](docs/knowledge-registry.md#ollama-embedding-adapter) verifies a tagged model and digest around each batch. Its tests use synthetic responses. Explicit activation can restore a retained version. The registry remains outside application initialization and the live upload and retrieval paths.
 
 | Table | Purpose |
 | --- | --- |
