@@ -164,6 +164,7 @@ sentinel-health-agent/
 │       ├── registry_staging.py        # Lease renewal, chunk batches and completeness checks
 │       ├── registry_publication.py    # Atomic publication and explicit activation
 │       ├── registry_retrieval.py       # Standalone search of compatible active indexes
+│       ├── registry_query.py           # Sequential text embedding and registry search
 │       ├── registry_ingestion.py      # Sequential PDF ingestion with an injected provider
 │       ├── ollama_embedding_provider.py  # Ordered embeddings with model identity checks
 │       ├── ingest_pdf.py              # PostgresRAGManager — PDF → pgvector pipeline
@@ -196,7 +197,7 @@ Run the synthetic tests with `PYTHON_DOTENV_DISABLED=1 python -m pytest -q tests
 
 The [ORM models](app/backend/models.py) define four application tables for fresh installations. The RAG service manages the knowledge store separately.
 
-The [knowledge registry](docs/knowledge-registry.md) defines a separate schema for documents, revisions, indexing versions and chunks. The [sequential ingestion coordinator](docs/knowledge-registry.md#sequential-ingestion) combines preparation, reservations, supplied embeddings, staging and atomic publication. The [Ollama embedding adapter](docs/knowledge-registry.md#ollama-embedding-adapter) verifies a tagged model and digest around each batch. Its tests use synthetic responses. Explicit activation can restore a retained version. The [standalone reader](docs/knowledge-registry.md#standalone-dense-retrieval) accepts a supplied vector and embedding identity and returns matching active chunks with source provenance. The registry remains outside application initialization and the live upload and retrieval paths.
+The [knowledge registry](docs/knowledge-registry.md) defines a separate schema for documents, revisions, indexing versions and chunks. The [sequential ingestion coordinator](docs/knowledge-registry.md#sequential-ingestion) combines preparation, reservations, supplied embeddings, staging and atomic publication. The [Ollama embedding adapter](docs/knowledge-registry.md#ollama-embedding-adapter) verifies a tagged model and digest around each batch. Its tests use synthetic responses. Explicit activation can restore a retained version. The [standalone reader](docs/knowledge-registry.md#standalone-dense-retrieval) accepts a supplied vector and embedding identity and returns matching active chunks with source provenance. The [standalone query service](docs/knowledge-registry.md#standalone-text-queries) embeds raw text with a caller-provided model and passes the validated vector to the reader. The registry remains outside application initialization and the live upload and retrieval paths.
 
 | Table | Purpose |
 | --- | --- |

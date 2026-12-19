@@ -4,7 +4,13 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.3A2 — the [read-time normalization correction](knowledge-registry.md#read-time-normalization-results) passed local verification and received independent approval.** Independent review of the cumulative patch found no blocking defects and confirmed that the original 322 integration test lines were unchanged. With the local correction against `86fa1f1`, all 36 offline reader tests passed in 0.40 seconds and all 13 disposable PostgreSQL cases passed in 4.91 seconds. Focused Ruff lint and formatting checks passed on three Python files. No hosted CI, merge or activation is recorded for this branch.
+**Phase 10.3B — [standalone query orchestration](knowledge-registry.md#standalone-text-queries) passed offline verification and received independent approval.** Independent ChatGPT patch review found no blocking defects. All 91 focused offline tests passed in 1.22 seconds. Ruff lint and formatting checks passed on both new files.
+
+Verification covered orchestration only, using synthetic embeddings and a mocked reader. No database or model was contacted. Deadlines are cooperative and cannot forcibly stop remote work. The orchestrator cannot guarantee detection of caller cancellation if a dependency explicitly clears its cancellation state. Model-specific query and document preprocessing compatibility and real retrieval quality remain unresolved. No hosted CI result is recorded for this increment, and no live activation occurred.
+
+**Phase 10.3A merged without activation.** [PR #22](https://github.com/24ishan/sentinel-health-agent/pull/22) merged head `ba2f808` into `main` at `605fbd5`. [PR CI #11](https://github.com/24ishan/sentinel-health-agent/actions/runs/50441198000) succeeded for the PR head and [main CI #12](https://github.com/24ishan/sentinel-health-agent/actions/runs/50441570394) succeeded on the merge push. These hosted checks covered offline quality gates. Migration 003 remains unapplied on the application database. Live ingestion and retrieval are unchanged.
+
+**Phase 10.3A2 — the [read-time normalization correction](knowledge-registry.md#read-time-normalization-results) passed local verification and received independent approval.** Independent review of the cumulative patch found no blocking defects and confirmed that the original 322 integration test lines were unchanged. With the local correction against `86fa1f1`, all 36 offline reader tests passed in 0.40 seconds and all 13 disposable PostgreSQL cases passed in 4.91 seconds. Focused Ruff lint and formatting checks passed on three Python files.
 
 **Original 10.3A2 defect.** With the reader at `86fa1f1`, 7 tests passed and 4 failed in 4.55 seconds on PostgreSQL 17.8 with pgvector 0.8.1. Scaling either input independently to `1e-30` produced a nonfinite cosine distance. At `1e30` all three distances collapsed to 1. The [original measurements](knowledge-registry.md#disposable-retrieval-verification) and regression assertions are preserved.
 
@@ -59,7 +65,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Prepare the PR for the standalone registry reader, including the original numerical failures, correction evidence and deployment prerequisites.
+1. Prepare the PR for standalone query orchestration, including the offline verification evidence and limitations of the raw-text baseline.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction
