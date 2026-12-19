@@ -4,7 +4,11 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.2E3A — the [Ollama embedding adapter](knowledge-registry.md#ollama-embedding-adapter) passed independent patch review and received approval.** All 119 affected offline tests passed in 1.69 seconds (64 adapter and 55 coordinator cases). Focused Ruff lint and formatting checks passed on three Python files. Synthetic clients and mock transport exercised the adapter without a live server. Model provenance, server ordering and retrieval compatibility remain unverified. Application wiring is unchanged.
+**Phase 10.2 — the standalone document registry and ingestion foundation is locally complete.** PR preparation, hosted CI and merge remain pending. Migration 003 was exercised only on disposable PostgreSQL. No live registry migration or application integration was performed. Live upload and retrieval remain unchanged.
+
+**Phase 10.2E3B — [controlled Ollama verification](knowledge-registry.md#controlled-ollama-verification) passed locally at `7d55ea8` and received independent approval.** Four synthetic embedding requests took 12.386 seconds including catalog checks and comparison. All six vectors passed registry validation. Each matching cosine rounded to 1.000000 and ranked above all nonmatches (maximum 0.497535). The observed digest was stable. Independent provenance, universal ordering, retrieval compatibility and deployment remain unverified.
+
+**Phase 10.2E3A — the [Ollama embedding adapter](knowledge-registry.md#ollama-embedding-adapter) passed independent patch review and received approval.** All 119 affected offline tests passed in 1.69 seconds (64 adapter and 55 coordinator cases). Focused Ruff lint and formatting checks passed on three Python files. Synthetic clients and mock transport exercised the adapter without a live server. That offline run did not verify model provenance, server ordering or retrieval compatibility. Application wiring is unchanged.
 
 **Phase 10.2E1–E2 — [sequential registry ingestion](knowledge-registry.md#sequential-ingestion) and disposable end-to-end verification passed independent review and received approval, including the provider cancellation correction.** The implementation was committed locally as `f9c5032`. After the correction, all 164 affected offline preparation and registry tests passed, including 53 coordinator tests. Ruff lint and formatting checks passed on the three new Python files. Live upload and retrieval remain unchanged.
 
@@ -49,7 +53,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Phase 10.2E3B is the next controlled verification checkpoint for the Ollama embedding adapter. Live verification requires separate authorization.
+1. Prepare the PR for the standalone document registry and ingestion foundation, including verification evidence and limitations.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction

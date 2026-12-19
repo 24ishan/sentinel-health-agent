@@ -13,7 +13,7 @@ Use [IndexConfiguration](../app/vector_db/registry_contracts.py) to produce comp
 
 ## Sequential ingestion
 
-[RegistryIngestion](../app/vector_db/registry_ingestion.py) takes the reservation, staging and publication services plus an ordered embedding provider. Use the same registry database and lease policy across services. Verification uses synthetic providers and mocked Ollama responses. The coordinator has no live upload integration.
+[RegistryIngestion](../app/vector_db/registry_ingestion.py) takes the reservation, staging and publication services plus an ordered embedding provider. Use the same registry database and lease policy across services. Offline coordinator tests use synthetic providers and mocked Ollama responses. The coordinator has no live upload integration.
 
 1. Supply an `IngestionRequest` with a stable document UUID, `PdfSource` and `IndexConfiguration`. Use `ingest_one` or `ingest_batch`. A batch accepts at most 16 distinct document IDs and checks the entire request list before opening files. It processes one document at a time in order. Each publication commits independently.
 2. The coordinator checks the configured parser against `pypdf` and its imported version. It prepares one byte snapshot on a worker thread. Keep the original file available. For an explicit retry, supply `retry=True`, the same configuration and the original `expected_content_sha256`. A missing file or changed digest stops that input before reservation. Submit intentional replacements as new revisions with the same document ID.
@@ -42,7 +42,31 @@ Construct [OllamaEmbeddingProvider](../app/vector_db/ollama_embedding_provider.p
 
 The adapter propagates cancellation and performs no retries. HTTPX timeouts become `TimeoutError`. Connection failures surfaced as `ConnectionError`, HTTPX network and remote protocol errors, and Ollama status codes 429, 502, 503 and 504 become `TransientProviderError`. Other Ollama response errors, JSON decoding errors and schema validation failures become terminal `ProviderError`. Unexpected exceptions propagate. The coordinator's call budget includes both catalog reads. Initialization occurs separately.
 
-**Evidence limits.** The embedding response reports a name without a digest. Before-and-after checks cannot guarantee immutable execution provenance or exclude temporary model replacement during inference. A matching count does not prove server ordering. Actual digest semantics, ordering, vector compatibility, truncation behavior and server-side cancellation remain unverified. No application path uses this adapter.
+**Evidence limits.** The embedding response reports a name without a digest. Before-and-after checks cannot guarantee immutable execution provenance or exclude temporary model replacement during inference. A matching count does not prove server ordering. The controlled check below covers ordering and vector validation for three inputs only. Digest semantics, retrieval compatibility, truncation behavior and server-side cancellation remain unverified. No application path uses this adapter.
+
+### Controlled Ollama verification
+
+Phase 10.2E3B at `7d55ea8` exercised the adapter directly against the authorized Windows Ollama server. The initial catalog contained one matching entry, `nomic-embed-text:latest`, with observed digest `0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f`. This server-reported value supplied the expected digest for the run. It has no independent provenance verification.
+
+The adapter initialized with provider `ollama` and dimension 768. The exact tagged name and digest matched across 10 catalog reads (discovery, initialization and two per embedding request). All four embedding responses reported the exact model name. The explicit async client disabled environment proxies and redirects and used 10-second connect, write and pool timeouts and a 60-second read timeout.
+
+The run took **12.386 seconds** including discovery, initialization, validation and comparison. The batch returned three vectors in 10.827 seconds. The individual calls returned one vector each in 1.325, 0.045 and 0.045 seconds, respectively. Call timings include catalog checks and vector validation. All six vectors contained 768 finite coordinates and passed the registry's nonzero float32 validation.
+
+1. A sailboat crossed the quiet bay.
+2. Fresh bread cooled on a kitchen rack.
+3. The telescope tracked a distant comet.
+
+Cosine similarities between returned batch positions and individual requests, rounded to nine decimal places:
+
+| Batch position | Individual 1 | Individual 2 | Individual 3 |
+| --- | ---: | ---: | ---: |
+| 1 | 1.000000000 | 0.429104842 | 0.497534788 |
+| 2 | 0.429104842 | 1.000000000 | 0.379313968 |
+| 3 | 0.497534788 | 0.379313968 | 1.000000000 |
+
+Each unrounded diagonal score met the 0.999 minimum and strictly exceeded every nonmatching score in its row and column. The third score exceeded 1 by floating-point roundoff (1.0000000000000002). Positional ordering held for this batch. This observation cannot establish a universal API guarantee.
+
+The run excluded model replacement, digest addressing, oversized inputs and cancellation. It used no database, existing embeddings, real documents or application integration.
 
 ## Reservations and retries
 
