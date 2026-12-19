@@ -4,7 +4,13 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.2 — the standalone document registry and ingestion foundation is locally complete.** PR preparation, hosted CI and merge remain pending. Migration 003 was exercised only on disposable PostgreSQL. No live registry migration or application integration was performed. Live upload and retrieval remain unchanged.
+**Phase 10.3A2 — the [read-time normalization correction](knowledge-registry.md#read-time-normalization-results) passed local verification and received independent approval.** Independent review of the cumulative patch found no blocking defects and confirmed that the original 322 integration test lines were unchanged. With the local correction against `86fa1f1`, all 36 offline reader tests passed in 0.40 seconds and all 13 disposable PostgreSQL cases passed in 4.91 seconds. Focused Ruff lint and formatting checks passed on three Python files. No hosted CI, merge or activation is recorded for this branch.
+
+**Original 10.3A2 defect.** With the reader at `86fa1f1`, 7 tests passed and 4 failed in 4.55 seconds on PostgreSQL 17.8 with pgvector 0.8.1. Scaling either input independently to `1e-30` produced a nonfinite cosine distance. At `1e30` all three distances collapsed to 1. The [original measurements](knowledge-registry.md#disposable-retrieval-verification) and regression assertions are preserved.
+
+**Phase 10.3A1 — [standalone dense retrieval](knowledge-registry.md#standalone-dense-retrieval) passed independent patch review and was committed locally as `86fa1f1`.** All 36 focused offline tests passed in 0.40 seconds. Ruff lint and formatting checks passed on both new Python files. The offline tests compiled the PostgreSQL statement and used synthetic results.
+
+**Phases 10.1–10.2 are merged and closed without activation.** [PR #21](https://github.com/24ishan/sentinel-health-agent/pull/21) merged head `9aa5626` into `main` at `d8410a6`. [PR CI #9](https://github.com/24ishan/sentinel-health-agent/actions/runs/50431090836) succeeded for the PR head and [main CI #10](https://github.com/24ishan/sentinel-health-agent/actions/runs/50431375575) succeeded on the merge push. These runs covered offline quality gates. Migration 003 remains unapplied to the application database. Live ingestion and retrieval remain unchanged. Historical data and the 473 legacy embeddings were untouched.
 
 **Phase 10.2E3B — [controlled Ollama verification](knowledge-registry.md#controlled-ollama-verification) passed locally at `7d55ea8` and received independent approval.** Four synthetic embedding requests took 12.386 seconds including catalog checks and comparison. All six vectors passed registry validation. Each matching cosine rounded to 1.000000 and ranked above all nonmatches (maximum 0.497535). The observed digest was stable. Independent provenance, universal ordering, retrieval compatibility and deployment remain unverified.
 
@@ -20,7 +26,7 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 **Phase 10.2A — the revised [knowledge registry schema and typed contracts](knowledge-registry.md) passed independent review and were committed locally at `8ec7e23`.** All 20 focused offline tests passed in 0.29 seconds and all 22 disposable PostgreSQL tests passed in 2.39 seconds. Ruff lint and formatting checks passed on the four registry Python files.
 
-**Phase 10.1 — [offline document preparation](../README.md#offline-pdf-preparation)** passed independent patch review with no blocking defects at documentation checkpoint `ed362fb` and was committed locally as `d14a02d` on `feat/document-preparation`. All 16 focused offline tests and both focused Ruff checks passed. No Phase 10 hosted CI, merge or deployment is recorded.
+**Phase 10.1 — [offline document preparation](../README.md#offline-pdf-preparation)** passed independent patch review with no blocking defects at documentation checkpoint `ed362fb` and was committed locally as `d14a02d` on `feat/document-preparation`. All 16 focused offline tests and both focused Ruff checks passed.
 
 **Phase 9.1A–E is complete.** [PR #20](https://github.com/24ishan/sentinel-health-agent/pull/20) merged controlled alert activation into `main` at `841c42b`. [Hosted CI run #8](https://github.com/24ishan/sentinel-health-agent/actions/runs/50256181212) succeeded on the push to `main` at that commit.
 
@@ -53,7 +59,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Prepare the PR for the standalone document registry and ingestion foundation, including verification evidence and limitations.
+1. Prepare the PR for the standalone registry reader, including the original numerical failures, correction evidence and deployment prerequisites.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction
@@ -61,6 +67,10 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+The corrected 10.3A2 run used 13 fresh ORM databases on PostgreSQL 17.8 with pgvector 0.8.1. The original five magnitude cases and two additional dense comparisons passed. Both dense cases returned the nearest eligible result at limit one. Finite precision can still affect close scores. Performance and live corpus behavior remain unmeasured.
+
+The original 10.3A2 run used 11 fresh ORM databases. Each run used its own verified PG17 container with generated credentials, a random loopback port and tmpfs-only data storage. Cleanup was verified. Visibility, compatibility, ordinary ranking, provenance, publication and rollback checks passed. With replacement publication paused before commit, another connection read the complete old generation. A separate read after commit returned the complete replacement. Registry and synthetic legacy snapshots were unchanged by retrieval. No application database, migration, real documents, model or live integration was exercised.
 
 Before the provider cancellation correction, Phase 10.2E2 passed all 5 ingestion tests in 2.69 seconds on disposable PostgreSQL 17.8 with a fresh ORM schema, synthetic PDFs and synthetic ordered vectors. The PostgreSQL suite was not rerun after the correction. The fixture verified container ownership, tmpfs-only storage, random loopback binding and cleanup. A 65-page input exercised batches of 32, 32 and 1. Failed replacement preserved the prior active version. Lost acknowledgment was simulated after commit. Real transport loss, process crashes, live model identity, retrieval compatibility and deployment remain unverified. No application database, existing corpus or migration was used.
 
