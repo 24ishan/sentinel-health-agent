@@ -4,7 +4,15 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.4 — standalone hybrid retrieval implementation and local verification are complete.** The combined commit, PR, hosted CI, merge and application activation remain pending. The registry remains outside live ingestion and retrieval.
+**Phase 10.5 — implementation, local verification and independent review are complete.** The combined commit, PR, hosted CI and merge remain pending. Registry retrieval remains standalone and inactive.
+
+**Phase 10.5B2 — [controlled retrieval comparison](knowledge-registry.md#controlled-comparison-results) passed on the separately authorized rerun and received independent ChatGPT approval with no blocking defects.** Dense and hybrid produced identical rankings on 18 synthetic queries. Both achieved primary macro Recall@3 of 1.0000. Answer-level LLM evaluation, abstention and activation remain pending.
+
+**Phase 10.5B1 — [controlled comparison probe](knowledge-registry.md#later-controlled-comparison) passed independent ChatGPT code review.** The reviewed implementation was unchanged for both B2 attempts.
+
+**Phase 10.5A — [frozen retrieval benchmark](knowledge-registry.md#frozen-retrieval-benchmark) and offline scoring passed independent ChatGPT review.** The complete patch and four file hashes matched. Independent reconstruction confirmed the frozen manifest fingerprint.
+
+**Phase 10.4 closed without activation.** [PR #25](https://github.com/24ishan/sentinel-health-agent/pull/25) merged head `0c1f9f9` into `main` at `aad62ee`. PR CI #17 and main push CI #18 succeeded. These hosted checks covered offline quality gates. Dense and hybrid retrieval remain standalone. Live ingestion and retrieval are unchanged.
 
 **Phase 10.4B — [standalone hybrid query orchestration](knowledge-registry.md#standalone-text-queries) passed independent ChatGPT review.** The reviewed cumulative patch checksum and all nine file hashes matched. Review found no blocking defects and confirmed that the dense query contract and cancellation handling were preserved.
 
@@ -81,7 +89,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Prepare one combined Phase 10.4 commit and PR targeting `main`. Run the full offline quality gates in hosted PR CI.
+1. Prepare one combined Phase 10.5 commit and PR targeting `main`. Check the hosted offline quality gates before merging.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction
@@ -90,11 +98,17 @@ Phase 16 remains the planned milestone for the initial completed portfolio relea
 
 ## Deployment and verification baseline
 
+Phase 10.5B2 on top of `aad62ee` initially failed in 2.42 seconds during the first catalog request (one GET, zero POSTs). The separately authorized rerun passed in 13.17 seconds on disposable PostgreSQL 17.8 and pgvector 0.8.1 with 24 POSTs, 50 GETs and 18 calls per reader. Both executions verified container and tmpfs cleanup. The rerun verified citations and unchanged registry snapshots. Lexical retrieval matched only Q7–Q9. This small synthetic comparison establishes no general retrieval advantage, clinical accuracy, performance or deployment readiness.
+
+Phase 10.5B1 on top of `aad62ee` passed 85 focused offline cases in 0.55 seconds (40 new and 45 benchmark cases). Ruff lint and formatting checks passed on five Python files. Synthetic requests and mocked readers verified guard behavior, call accounting, paired vector forwarding and failure handling. B1 itself involved no integration execution.
+
+Phase 10.5A on top of `aad62ee` passed 45 focused offline tests in 0.39 seconds. Ruff lint and formatting checks passed on both Python files. Hand-calculated rankings verified scoring and validation only. No reader, database, model or service was exercised. Retrieval quality, preprocessing compatibility, performance and deployment remain unverified.
+
 Phase 10.4B on top of `3d6670f` passed all 249 focused query and reader unit tests in 1.98 seconds. Ruff lint and formatting checks passed on seven Python files. Synthetic providers and mocked readers exercised both query services. PostgreSQL suites were not rerun. End-to-end hybrid behavior, retrieval quality, model-specific preprocessing compatibility, performance and deployment remain unverified. No activation occurred.
 
 Phase 10.4A2 on top of `3d6670f` passed 20 disposable cases in 8.71 seconds on PostgreSQL 17.8 and pgvector 0.8.1. The first database run passed 18 and failed two new display-name expectations in 8.62 seconds. Only test expectations changed before the rerun. The suites used fresh ORM databases, verified container ownership, loopback ports, tmpfs storage and cleanup. Hybrid ranks, citations, extreme magnitudes, publication visibility and unchanged registry and synthetic legacy row versions passed. Separate reads bracketed the publication commit. A commit during an in-flight SELECT was not tested. No live data, migration, model or application integration was exercised. Retrieval quality and performance remain unverified.
 
-Phase 10.4A1 local verification on top of `3d6670f` passed all 158 focused hybrid, dense and query unit tests in 1.10 seconds. Ruff lint and format checks passed on four Python files. No database, model or service was contacted. That offline run did not exercise PostgreSQL. The most recent hosted baseline is main CI #16 at `3d6670f`, before these local changes.
+Phase 10.4A1 local verification on top of `3d6670f` passed all 158 focused hybrid, dense and query unit tests in 1.10 seconds. Ruff lint and format checks passed on four Python files. No database, model or service was contacted. That offline run did not exercise PostgreSQL. The preceding hosted baseline was main CI #16 at `3d6670f`, before these local changes.
 
 Phase 10.3C2 used the pinned Ollama adapter and a fresh disposable PostgreSQL 17.8 ORM database with pgvector 0.8.1. Six active ready indexes each held one chunk. All 36 distances agreed with the independent Python calculation within `1e-5` (maximum absolute error `1.33460715812e-7`, no near-ties). Citation provenance matched and registry snapshots were unchanged by querying. Client closure, temporary PDF removal and owned container and tmpfs cleanup were verified. No live registry migration or application data access occurred. Model-specific preprocessing compatibility and clinical relevance remain unresolved.
 
