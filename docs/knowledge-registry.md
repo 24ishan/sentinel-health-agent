@@ -84,6 +84,65 @@ The independent Python cosine calculation used the same captured float32 vectors
 
 Top-1 accuracy was 6/6 and MRR was 1.000000. For every question, the first three results matched C1 raw text in order. C1 paired prefixes placed D3 second for Q3 and changed Q5's third result. C2 used individual raw requests and did not repeat the paired comparison. SQL agreement verifies retrieval mechanics for these inputs. The six synthetic examples do not establish semantic or clinical quality, an optimal preprocessing policy, model provenance, general ranking precision or production performance. No application database, migration, existing corpus or live application integration was involved.
 
+## Frozen retrieval benchmark
+
+Phase 10.4 merged in [PR #25](https://github.com/24ishan/sentinel-health-agent/pull/25) at `aad62ee` with successful PR CI #17 and main CI #18. Both readers remain standalone. Phase 10.5A adds [test-side evaluation helpers](../tests/retrieval_evaluation.py) and [offline tests](../tests/unit/test_retrieval_evaluation.py). All 45 cases passed in 0.39 seconds using constructed rankings. The [controlled comparison](#controlled-comparison-results) followed in B2. Answer-level LLM evaluation, abstention and activation remain pending.
+
+The v1 manifest SHA-256 is `5d61efe607939d4754043bf1984006a75569144b62f2c92a8895c93d20d0f081`. It covers ordered documents, question IDs, categories, exact text, labeled chunk identities, the pinned embedding identity, primary categories and evaluation rules. The fingerprint uses compact sorted-key JSON encoded as UTF-8. Validate it before any later run. Changes require a new reviewed benchmark version. Keep the original [probe](../tests/integration/registry_retrieval_probe.py) documents D1–D6 and Q1–Q6 unchanged.
+
+| Questions | Group | Relevant documents in question order |
+|---|---|---|
+| Q1–Q6 | Historical regression | D1, D2, D3, D4, D5, D6 |
+| Q7–Q9 | Exact terminology | D4, D5, D3 |
+| Q10–Q12 | Paraphrases | D1, D2, D6 |
+| Q13–Q15 | Mixed terminology | D3, D5 + D6, D1 + D2 |
+| Q16–Q18 | No supporting evidence | None |
+
+**Primary comparison** uses macro Recall@3 over Q7–Q15. For each question, divide the number of relevant chunks in the first three by the total number labeled relevant, then average equally across questions. Compute Recall@1 the same way. For Q14 or Q15, one relevant first hit earns 0.5 Recall@1 and a top-1 hit of 1. Reciprocal rank uses the first relevant position, with zero for no match within the cutoff. Report MRR@3 and full-list MRR. Preserve reader order and compare unrounded values.
+
+`compare(dense, hybrid, lexical_ranks)` accepts three mappings keyed by all 18 question IDs. The first two contain ordered sequences of six distinct `(document_label, 0)` pairs. The third contains six optional lexical ranks aligned with hybrid order. Reconstruct the diagnostic lexical list only from complete hybrid results with unique, contiguous non-null ranks starting at one. All-null ranks yield an empty list. This works because all six chunks fit within both branch depths and the result limit. Do not extrapolate it to truncated lists.
+
+The report includes individual scores, per-category means, historical and primary summaries, all 15 answerable questions together and hybrid improvements, regressions and ties versus dense per metric. Q16–Q18 retain separate rankings with no scores or paired counts. Returning a chunk cannot establish answerability or answer correctness. No threshold or abstention policy is applied.
+
+### Later controlled comparison
+
+Independent ChatGPT review of Phase 10.5A verified the patch, all four file hashes and the reconstructed benchmark fingerprint. Phase 10.5B1 prepared the [explicit evaluation probe](../tests/integration/registry_retrieval_evaluation_probe.py) and [request guard and paired reader loop](../tests/retrieval_evaluation_run.py). The [guard tests](../tests/unit/test_retrieval_evaluation_run.py) and scoring tests passed 85 offline cases in 0.55 seconds. Independent ChatGPT code review approved B1 before execution.
+
+The filename excludes the probe from default discovery. Both opt-ins are required before disposable fixture startup. After separate approval for the fixture and a specific endpoint, run from the repository root with the authorized HTTP base URL on port 11434 substituted below.
+
+```bash
+env -u OLLAMA_API_KEY -u OLLAMA_HOST PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=1 SENTINEL_TEST_KAFKA=0 SENTINEL_RETRIEVAL_EVALUATION=1 PYTHONPATH=tests/unit SENTINEL_PROBE_ENDPOINT='<authorized-base-url>' python -B -m pytest -q -s tests/integration/registry_retrieval_evaluation_probe.py::test_controlled_evaluation --tb=short -ra
+```
+
+Separate authorization is required. Use the isolated PostgreSQL fixture and guarded Ollama request pattern from the [controlled retrieval probe](../tests/integration/registry_retrieval_e2e_probe.py). Verify six exact single-chunk synthetic PDF extractions and use one fixed publication per document with Dn mapped to `UUID(int=n)`. Pin the same model name, digest, provider, dimension and preparation settings. Embed each raw question once without prefixes, rewriting or truncation. Pass the same validated vector and identity to both readers with limit six and the original text to hybrid. Keep reader settings fixed and verify unchanged registry snapshots and citations.
+
+The guard charges each permitted request before dispatch and enforces the ordered sequence of 24 embedding POSTs and 50 catalog GETs. Each of two adapter initializations uses one GET. Every single-input POST has a before and after catalog check. No retries, redirects, environment proxies, credentials, prefixes or truncation are allowed. The HTTP read timeout is 60 seconds with 10 seconds each for connect, write and pool. Initialization, each document and each paired query have 60-second cooperative budgets within a 300-second probe budget. Fixture setup and teardown have separate bounds.
+
+The probe schedules 18 dense and 18 hybrid reads, with no separate lexical calls. It checks dense citations and distances against the verified publications and independent cosine calculations. Each hybrid chunk must match the dense hit at its reported dense rank. The probe checks fusion scores and ordering, registry snapshots including row versions, client closure and PDF cleanup. The existing fixture verifies container ownership and cleanup. Only accept a run after successful teardown.
+
+The JSON report includes the manifest fingerprint, call counts for both readers, complete rankings, individual and grouped metrics, paired counts and separate unsupported-query rankings. Each hybrid entry records both branch ranks, cosine distance and RRF score separately. None is answer confidence. This small fictional corpus cannot establish clinical relevance, model preprocessing compatibility, performance or deployment readiness.
+
+### Controlled comparison results
+
+Independent ChatGPT review approved Phase 10.5B2 with no blocking defects. The reviewed cumulative patch (SHA-256 `0f5069cd604a6da145922979ed625ca6d76ea9dbd022d005e1f3fc3278fd4a2c`, before this documentation update) reconstructed all seven files byte-for-byte against `aad62ee`. All five Python files matched B1. The extracted JSON matched the retained execution log, and independent metric and RRF calculations passed.
+
+Phase 10.5B2 used the reviewed B1 patch on `aad62ee` and the frozen v1 manifest above. The initial run failed in 2.42 seconds when the first catalog GET could not connect. No embedding or reader calls occurred. The fixture verified cleanup. After connectivity was restored, one separately authorized rerun passed in 13.17 seconds without retries.
+
+The rerun verified PostgreSQL 17.8, pgvector 0.8.1 and the pinned 768-dimensional `nomic-embed-text:latest` identity (digest `0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f`). It used 24 embedding POSTs, 50 catalog GETs, 18 dense and 18 hybrid searches and no extra lexical searches. All six single-chunk PDF extractions, active READY publications, citations, vectors, RRF checks and unchanged registry snapshots passed. One D3/D2 near-tie had a reference distance gap of approximately 0.00001690245. The client closed, temporary PDFs were removed and the fixture verified ownership, random loopback binding, tmpfs-only storage and cleanup.
+
+| Group | Dense and hybrid Recall@3 | Dense and hybrid Recall@1 | Lexical Recall@3 |
+|---|---:|---:|---:|
+| Primary Q7–Q15 | 1 | 8/9 | 1/3 |
+| Historical Q1–Q6 | 1 | 1 | 0 |
+| Exact Q7–Q9 | 1 | 1 | 1 |
+| Paraphrase Q10–Q12 | 1 | 1 | 0 |
+| Mixed Q13–Q15 | 1 | 2/3 | 0 |
+| All answerable | 1 | 14/15 | 1/5 |
+
+Dense and hybrid had identical complete rankings on all 18 questions. Both scored 1 on hit@1, MRR@3 and full MRR in every scored group. All five metrics tied on every answerable question. Q14 and Q15 each retrieved both relevant chunks first and second. The only lexical matches were D4 for Q7, D5 for Q8 and D3 for Q9, each already first in dense order. All lexical metrics therefore equal the lexical Recall@3 column.
+
+Q16–Q18 had no supporting evidence or lexical hits. Both readers still returned six chunks each, led by D3, D5 and D4 respectively. These questions were excluded from scoring. The benchmark shows no ranking change on these inputs and cannot establish general superiority, answer correctness, safe abstention or clinical accuracy.
+
 ## Standalone dense retrieval
 
 Construct [RegistryRetrieval](../app/vector_db/registry_retrieval.py) with an async session factory. Call `await reader.search(query_vector, identity, limit=5)`. Before opening a session, the reader checks a strict integer limit of 1–32, a valid `EmbeddingIdentity` and a 768-coordinate vector using the staging validator. Coordinates must remain finite in float32 and the converted vector must be nonzero.
