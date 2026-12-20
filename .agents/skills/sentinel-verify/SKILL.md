@@ -38,6 +38,21 @@ Use only the [documented isolated fixtures](../../../docs/alert-persistence-foun
 for affected scenarios. Never substitute application services or credentials.
 If a prerequisite is missing, report the gap and continue independent checks.
 
+For standalone conversation changes, follow the [bounded agent checks](../../../docs/agent-orchestration.md#offline-verification).
+Keep the [PG17 conversation suite](../../../docs/agent-orchestration.md#controlled-postgresql-verification)
+separate from unit runs. It applies migration 004 only inside the owned fixture
+and starts a synthetic writer process. Require independent review and explicit
+authorization before running it.
+
+Use the [MCP verification procedure](../../../docs/agent-orchestration.md#mcp-verification)
+in a disposable Python environment. Keep SENTINEL_TEST_MCP_STDIO=0 for unit tests.
+The real stdio test starts child processes and requires independent review and
+separate authorization. Verify owned child exit afterwards.
+The [combined scenario](../../../docs/agent-orchestration.md#combined-verification)
+requires explicit authorization for both stdio and disposable PG17. Scope it
+to its own module and verify child, container and tmpfs cleanup. Disable all
+three integration flags before the full offline regression.
+
 ## Report evidence
 
 List commands run, outcomes, counts, duration when available, failures, skips
