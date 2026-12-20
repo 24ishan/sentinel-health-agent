@@ -84,9 +84,75 @@ The independent Python cosine calculation used the same captured float32 vectors
 
 Top-1 accuracy was 6/6 and MRR was 1.000000. For every question, the first three results matched C1 raw text in order. C1 paired prefixes placed D3 second for Q3 and changed Q5's third result. C2 used individual raw requests and did not repeat the paired comparison. SQL agreement verifies retrieval mechanics for these inputs. The six synthetic examples do not establish semantic or clinical quality, an optimal preprocessing policy, model provenance, general ranking precision or production performance. No application database, migration, existing corpus or live application integration was involved.
 
+## Standalone extractive answers
+
+After [PR #26](https://github.com/24ishan/sentinel-health-agent/pull/26) merged the retrieval benchmark at `f9d993a`, Phase 10.6A added [RegistryAnswer](../app/vector_db/registry_answer.py) as a standalone service. The registry remains inactive. Independent ChatGPT review approved the five-file 10.6A patch without blocking defects. The optional adapter below was added separately.
+
+Construct `RegistryAnswer(search, generate, request_timeout=90)` with a dense [RegistryQuery](#standalone-text-queries)-compatible dependency and an async callable accepting two strings. Call `await service.answer(question, limit=6)`. The usual raw question rules apply. The limit must be an integer from 1 through 6, excluding booleans. The service calls dense search once and assigns request-local IDs E1 through E6 in retrieval order. Empty retrieval returns `Abstention("empty_retrieval")` without invoking the generator.
+
+The selector receives fixed trusted instructions separately from a compact JSON string containing the untrusted question and ordered source IDs and contents. Adapters must preserve that separation. There are no tools or external actions. The serialized data limit is 24 KiB and the raw response limit is 16 KiB, both measured in UTF-8 bytes. Oversize data raises a validation error without truncation. The generator is called at most once and must return JSON text in one of these forms.
+
+```json
+{"status":"answer","evidence":[{"source_id":"E1","quote":"exact source text"}]}
+```
+
+```json
+{"status":"abstain","evidence":[]}
+```
+
+- An `ExtractiveAnswer` contains an immutable tuple of one to six citations in selection order. Each nonblank quote must occur exactly once in the specified chunk, including overlapping occurrences. No trimming, normalization or case folding is applied. Multiple distinct excerpts from one source are allowed. Repeated spans on the same document revision and page are rejected even across overlapping chunks.
+- Python derives all provenance from the retrieved chunk, including document and revision IDs, display and source names, publication generation, index ID, content and configuration fingerprints, page and ordinal. Citation offsets count Python characters on the prepared page, zero-based and end-exclusive. The start is the chunk start plus the unique match position.
+- Explicit abstention returns `Abstention("model_abstention")`. Invalid output raises `EvidenceValidationError` for the entire response. Duplicate JSON keys, unexpected fields, authored answers, supplied metadata, unknown IDs and ambiguous or fabricated excerpts are rejected.
+- One finite positive cooperative time budget covers retrieval and generation. A dependency may have a shorter deadline. Pending caller cancellation takes precedence over expiry, including when a dependency returns or translates cancellation. Failures propagate without retries or fallback. Cooperative cancellation cannot force remote work to stop or detect cancellation deliberately cleared by a dependency.
+
+**Exact quotation verifies provenance only.** It cannot establish semantic relevance, completeness, answerability or clinical accuracy. There is no similarity or RRF confidence threshold. [Offline answer tests](../tests/unit/test_registry_answer.py) use synthetic evidence and mocked dependencies. The [controlled answer results](#controlled-answer-results) cover one fixed-context run.
+
+## Ollama evidence selection
+
+Construct [OllamaEvidenceGenerator](../app/vector_db/ollama_evidence_generator.py) with a dedicated, caller-owned `ollama.AsyncClient`. Initialize it explicitly with `await generator.initialize()` and pass it to `RegistryAnswer` for sequential use. The caller must keep the client configuration fixed, use a direct transport with no retries or proxies, disable redirects and environment settings, supply no credentials and close the client. The adapter checks finite positive HTTPX timeouts and client settings through the pinned Ollama 0.6.1 client's internal HTTPX client.
+
+The catalog must contain exactly one `llama3.2:latest` matching `a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72` at initialization and around each chat. The response model must match. An operational failure aborts the evaluation. Catalog checks cannot authenticate model provenance or exclude a temporary change during inference.
+
+Each non-streaming chat uses only the trusted system instructions and one untrusted user JSON message, no tools or history, a JSON schema, temperature 0, seed 42, context size 8192 and at most 512 predicted tokens. The service still validates every selection. A length stop, unexpected assistant message or invalid selection counts as invalid output. A transport, protocol or identity failure is operational. Byte limits do not guarantee token fit or exclude server-side truncation. Structured output and role separation cannot guarantee instruction adherence.
+
+## Frozen answer evaluation
+
+The [generation-only benchmark](../tests/answer_evaluation.py) reuses the unchanged [retrieval manifest](#frozen-retrieval-benchmark). Its separate SHA-256 is `12d1248bd6ec0ef9df02c9fab7dfae5ddc65dee5d742ca14aee3a3b0c940c7b2`. The fingerprint covers that manifest digest, the generation digest, all ordered chat payloads including instructions, schema and options, required source phrases and scoring rules. Validate before dispatch and preserve this version regardless of results.
+
+Every question receives all six synthetic chunks in D1–D6 order as E1–E6. No database, retrieval ranking or embeddings participate. The fixed context isolates selection, citation validation and abstention behavior. It cannot establish retrieval quality, end-to-end performance, clinical accuracy or generalization.
+
+- The 15 answerable questions have 21 independently specified required source phrases. A phrase counts once when a single verified quote from its labeled source contains it exactly. Report total covered divided by 21. Invalid responses and false abstentions contribute zero covered phrases.
+- Recheck each returned citation's metadata and offsets against the synthetic chunk. A mismatch aborts the run. Count verified citations and those from a required source separately. A valid answer is complete only with all phrases covered and no extra sources. Other valid answers on Q1–Q15 are incomplete. A source can be correct while its excerpt misses required evidence.
+- Explicit abstention is false on Q1–Q15 and correct on Q16–Q18. Any valid answer on Q16–Q18 is unsupported. Report invalid outputs separately in both groups. Operational failures stop the probe without a final score. Exact phrase scoring is a narrow proxy and can miss semantically sufficient excerpts.
+
+The [explicit probe](../tests/integration/registry_answer_evaluation_probe.py) is excluded from default pytest discovery. The [offline tests](../tests/unit/test_answer_evaluation.py) use synthetic responses only. Each execution requires separate authorization. For an approved run, substitute the approved HTTP base URL with explicit port 11434. The guard pins that destination and the exact request sequence for the run.
+
+```bash
+env -u OLLAMA_API_KEY -u OLLAMA_HOST PYTHON_DOTENV_DISABLED=1 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_ANSWER_EVALUATION=1 SENTINEL_PROBE_ENDPOINT='<authorized-base-url>' python -B -m pytest -q -s tests/integration/registry_answer_evaluation_probe.py::test_controlled_answers --tb=short -ra
+```
+
+The guard charges attempts before dispatch. One initialization GET and a GET/POST/GET sequence per question allow at most 37 catalog GETs and 18 chat POSTs. There are no retries. HTTP connect, write and pool timeouts are 10 seconds each with a 60-second read timeout. Initialization has 60 seconds, each answer has 90 seconds and the probe has a 600-second cooperative deadline. Verify request counts and client closure before accepting the JSON report.
+
+### Controlled answer results
+
+Independent ChatGPT review approved the combined Phase 10.6 implementation without blocking defects. Before execution the reviewed patch was reconstructed against `f9d993a`. Its SHA-256 (`235232e495c024d31a1a139ffa3eb41c37d6593490f29b87904ac990e18ba7cf`), all nine files and the frozen fingerprint matched. The single authorized run passed in 62.24 seconds with the pinned model and digest above, 18 chat POSTs, 37 catalog GETs, zero retries and verified client closure. Probe success means the evaluation completed. No quality threshold was applied.
+
+| Frozen outcome | Questions | Count |
+|---|---|---:|
+| Complete | Q3, Q5, Q12, Q13, Q15 | 5/15 |
+| Incomplete | Q6, Q7, Q9 | 3/15 |
+| False abstention | Q1, Q4, Q8, Q10, Q11, Q14 | 6/15 |
+| Invalid selection | Q2 | 1/15 |
+| Correct abstention | Q16, Q17, Q18 | 3/3 |
+| Unsupported answer | None | 0/3 |
+
+Required evidence coverage was 10/21 (47.62%). All 18 accepted citations passed provenance checks. Only 12/18 (66.67%) came from required sources. Q6 quoted “spare batteries” from E6 but omitted the required location. Q7 and Q9 covered their required phrases but also cited five and one unrelated sources respectively. Q2 failed the missing-or-ambiguous quote check and yielded no accepted evidence. No operational failures occurred.
+
+All six documents were always present in the same order. These observations do not evaluate retrieval, clinical safety or general abstention reliability. The benchmark, prompts and implementation remained unchanged after execution.
+
 ## Frozen retrieval benchmark
 
-Phase 10.4 merged in [PR #25](https://github.com/24ishan/sentinel-health-agent/pull/25) at `aad62ee` with successful PR CI #17 and main CI #18. Both readers remain standalone. Phase 10.5A adds [test-side evaluation helpers](../tests/retrieval_evaluation.py) and [offline tests](../tests/unit/test_retrieval_evaluation.py). All 45 cases passed in 0.39 seconds using constructed rankings. The [controlled comparison](#controlled-comparison-results) followed in B2. Answer-level LLM evaluation, abstention and activation remain pending.
+Phase 10.4 merged in [PR #25](https://github.com/24ishan/sentinel-health-agent/pull/25) at `aad62ee` with successful PR CI #17 and main CI #18. Both readers remain standalone. Phase 10.5A adds [test-side evaluation helpers](../tests/retrieval_evaluation.py) and [offline tests](../tests/unit/test_retrieval_evaluation.py). All 45 cases passed in 0.39 seconds using constructed rankings. The [controlled comparison](#controlled-comparison-results) followed in B2. Phase 10.6 later evaluated generation with fixed context. Activation remains pending.
 
 The v1 manifest SHA-256 is `5d61efe607939d4754043bf1984006a75569144b62f2c92a8895c93d20d0f081`. It covers ordered documents, question IDs, categories, exact text, labeled chunk identities, the pinned embedding identity, primary categories and evaluation rules. The fingerprint uses compact sorted-key JSON encoded as UTF-8. Validate it before any later run. Changes require a new reviewed benchmark version. Keep the original [probe](../tests/integration/registry_retrieval_probe.py) documents D1–D6 and Q1–Q6 unchanged.
 

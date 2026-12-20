@@ -4,9 +4,13 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.5 — implementation, local verification and independent review are complete.** The combined commit, PR, hosted CI and merge remain pending. Registry retrieval remains standalone and inactive.
+**Phase 10.6 — independent ChatGPT implementation review and the [controlled generation-only run](knowledge-registry.md#controlled-answer-results) are complete.** Review found no blocking defects. The probe completed successfully, but only 5 of 15 answerable questions received complete answers. Final evidence review, commit, PR, hosted CI and merge remain pending. The registry remains inactive.
 
-**Phase 10.5B2 — [controlled retrieval comparison](knowledge-registry.md#controlled-comparison-results) passed on the separately authorized rerun and received independent ChatGPT approval with no blocking defects.** Dense and hybrid produced identical rankings on 18 synthetic queries. Both achieved primary macro Recall@3 of 1.0000. Answer-level LLM evaluation, abstention and activation remain pending.
+**Phase 10.6A — [standalone extractive answers](knowledge-registry.md#standalone-extractive-answers) passed independent ChatGPT review.** The patch checksum and all five reconstructed files matched. No blocking defects were identified. Offline tests cover quote provenance and separate outcomes for empty retrieval and explicit abstention.
+
+**Phase 10.5 closed without activation.** [PR #26](https://github.com/24ishan/sentinel-health-agent/pull/26) merged head `0b6eb98` into `main` at `f9d993a`. [PR CI #19](https://github.com/24ishan/sentinel-health-agent/actions/runs/50561804111) succeeded for the PR head and [main CI #20](https://github.com/24ishan/sentinel-health-agent/actions/runs/50562308969) succeeded on the merge push. These hosted checks covered offline gates. Registry retrieval remains standalone and inactive.
+
+**Phase 10.5B2 — [controlled retrieval comparison](knowledge-registry.md#controlled-comparison-results) passed on the separately authorized rerun and received independent ChatGPT approval with no blocking defects.** Dense and hybrid produced identical rankings on 18 synthetic queries. Both achieved primary macro Recall@3 of 1.0000. Phase 10.6 subsequently evaluated generation and abstention with fixed context. Activation remains pending.
 
 **Phase 10.5B1 — [controlled comparison probe](knowledge-registry.md#later-controlled-comparison) passed independent ChatGPT code review.** The reviewed implementation was unchanged for both B2 attempts.
 
@@ -89,7 +93,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Prepare one combined Phase 10.5 commit and PR targeting `main`. Check the hosted offline quality gates before merging.
+1. Review the Phase 10.6 evidence and prepare one combined commit and PR targeting `main`. Keep activation separate.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction
@@ -97,6 +101,12 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+Phase 10.6 controlled execution on top of `f9d993a` passed once in 62.24 seconds. The approved implementation and frozen inputs were unchanged. The probe verified 18 chat POSTs, 37 catalog GETs and client closure. The model covered 10 of 21 required spans and cited a required source in 12 of 18 verified citations. It falsely abstained six times, produced three incomplete answers and one invalid selection, and correctly abstained on all three unsupported questions. No retrieval, database, embedding or activation was involved. This small synthetic run cannot establish clinical or end-to-end answer quality.
+
+Phase 10.6 generation preparation on top of `f9d993a` passed 29 focused offline tests in 0.47 seconds. Ruff lint and formatting checks passed on the four additional Python files. The installed Ollama client used a synthetic HTTPX transport to check the request schedule, response handling and scoring. No model, embedding or database calls occurred. The benchmark supplies the same six synthetic chunks to every question. It cannot measure retrieval or end-to-end answer quality. The following 10.6A evidence remains applicable to the unchanged service.
+
+Phase 10.6A on top of `f9d993a` passed 310 focused answer, query and dense-reader unit tests in 2.04 seconds. Ruff lint and formatting checks passed on both new Python files. Synthetic chunks and mocked dependencies exercised the answer contract without a database or model. Exact quotation verifies provenance only. Relevance, completeness, answerability and clinical accuracy remain unverified.
 
 Phase 10.5B2 on top of `aad62ee` initially failed in 2.42 seconds during the first catalog request (one GET, zero POSTs). The separately authorized rerun passed in 13.17 seconds on disposable PostgreSQL 17.8 and pgvector 0.8.1 with 24 POSTs, 50 GETs and 18 calls per reader. Both executions verified container and tmpfs cleanup. The rerun verified citations and unchanged registry snapshots. Lexical retrieval matched only Q7–Q9. This small synthetic comparison establishes no general retrieval advantage, clinical accuracy, performance or deployment readiness.
 
