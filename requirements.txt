@@ -11,6 +11,7 @@ langchain-ollama==1.0.1
 langchain-postgres==0.0.17
 langgraph==1.0.10
 langgraph-prebuilt==1.0.8
+mcp==2.4.0
 ollama==0.6.1
 pypdf==6.7.5
 

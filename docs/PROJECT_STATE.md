@@ -4,7 +4,15 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 10.6 — independent ChatGPT implementation review and the [controlled generation-only run](knowledge-registry.md#controlled-answer-results) are complete.** Review found no blocking defects. The probe completed successfully, but only 5 of 15 answerable questions received complete answers. Final evidence review, commit, PR, hosted CI and merge remain pending. The registry remains inactive.
+**Phase 11 — Independent ChatGPT review approved the consolidated changes for PR preparation following [controlled standalone verification](agent-orchestration.md#controlled-phase-11-results).** Phase 11.3 passed independent ChatGPT source review within the standalone synthetic scope. The live cancellation and combined tests were added subsequently. The consolidated commit, PR, hosted CI and merge remain pending. Verification used synthetic data only. No application migration or chatbot activation occurred.
+
+**Phase 11.2 — [completed-turn checkpoints](agent-orchestration.md#controlled-postgresql-results) passed independent ChatGPT source review and controlled disposable PostgreSQL verification.** Review found no blocking source defects. The coordinator scenario was added after review. The standalone code remains unmerged and inactive. Migration 004 ran only on disposable databases. The existing chatbot and registry wiring are unchanged.
+
+**Phase 11.1 passed independent ChatGPT source review within the standalone synthetic scope**, according to the verified handover. The approval covers the earlier foundation only. Phase 11.2 changes the handle and executor contracts.
+
+**Phase 10 closed without activation.** [PR #27](https://github.com/24ishan/sentinel-health-agent/pull/27) merged head `fed9a769f1b9dfb1169dc5bb7a67c21e3dc8100d` into `main` at `792c595f7b26d76ee25dc321b81dfa517eb0abfb`. According to the verified handover, PR CI #21 succeeded for that head and main CI #22 succeeded for the merge push. The knowledge registry remains standalone and inactive. Migration 003 remains unapplied to the application database.
+
+**Phase 10.6 — independent ChatGPT implementation review and the [controlled generation-only run](knowledge-registry.md#controlled-answer-results) are complete.** Review found no blocking defects. The probe completed successfully, but only 5 of 15 answerable questions received complete answers. The registry remains inactive.
 
 **Phase 10.6A — [standalone extractive answers](knowledge-registry.md#standalone-extractive-answers) passed independent ChatGPT review.** The patch checksum and all five reconstructed files matched. No blocking defects were identified. Offline tests cover quote provenance and separate outcomes for empty retrieval and explicit abstention.
 
@@ -93,7 +101,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Review the Phase 10.6 evidence and prepare one combined commit and PR targeting `main`. Keep activation separate.
+1. After publication authorization, create one consolidated Phase 11 commit and PR targeting `main`. Verify hosted CI for the PR head and any subsequent merge push. Keep activation separate.
 2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 ## Long-term direction
@@ -101,6 +109,16 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+Phase 11 consolidated verification used a fresh Python 3.11.14 environment with mcp 2.4.0. Two real stdio tests passed in 4.12 seconds and one combined LangGraph, MCP and disposable PostgreSQL 17.8 test passed in 5.90 seconds. All five owned MCP children exited with code zero. Container and tmpfs cleanup passed. With integration flags disabled, 1,204 unit tests passed in 15.71 seconds. Dependency checks and repository-wide Ruff lint and formatting passed (124 files). This is local synthetic evidence only. The earlier six PostgreSQL cases were not repeated.
+
+Phase 11.3 initial offline verification resolved and installed the development requirements including mcp 2.4.0 in a disposable Python 3.11.14 environment without changing existing pins. Dependency checks passed. The MCP, graph and API lifecycle unit suites passed 118 tests in 3.55 seconds. Ruff lint and formatting checks passed on four files. This covers in-memory tool definitions and injected session doubles only. That earlier run included no PostgreSQL verification or hosted CI.
+
+Phase 11.2 controlled verification passed all six cases in 3.39 seconds on disposable PostgreSQL 17.8. Migration 004, scope checks, lease contention, restart, rollback and coordinated graph execution with synthetic dependencies passed. Writer exit and container and tmpfs disposal were verified. See [evidence and limitations](agent-orchestration.md#controlled-postgresql-results). No application database or live model was involved.
+
+Phase 11.2 focused offline verification passed 86 tests in 0.88 seconds after correcting cancellation cleanup. Ruff lint and formatting checks passed on nine Python files. The tests used real graph execution and scripted SQL responses. The offline run alone did not verify database behavior, migration 004, restart recovery or contention.
+
+Phase 11.1 handover evidence records 97 passing focused offline tests in 2.93 seconds (58 orchestration and 39 lifecycle and reader cases), plus Ruff lint and formatting checks on five Python files. This historical result predates the Phase 11.2 refinements. It establishes no live model, durable database, MCP, hosted CI or activation result.
 
 Phase 10.6 controlled execution on top of `f9d993a` passed once in 62.24 seconds. The approved implementation and frozen inputs were unchanged. The probe verified 18 chat POSTs, 37 catalog GETs and client closure. The model covered 10 of 21 required spans and cited a required source in 12 of 18 verified citations. It falsely abstained six times, produced three incomplete answers and one invalid selection, and correctly abstained on all three unsupported questions. No retrieval, database, embedding or activation was involved. This small synthetic run cannot establish clinical or end-to-end answer quality.
 

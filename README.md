@@ -46,7 +46,7 @@ python -m pip install -r requirements-dev.txt
 python -m pip check
 ruff check .
 ruff format --check .
-SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit --tb=short -ra
+SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 python -m pytest -q tests/unit --tb=short -ra
 ```
 
 ## 🏗️ Architecture
@@ -68,6 +68,9 @@ Ingestion validates each record without AI. Normal readings create no alert. Abn
 FastAPI serves persisted alerts through `GET /history` while advice is pending. The enrichment worker claims alerts independently and updates the same rows with advice or failure state.
 
 ### Nurse Chatbot Flow
+
+The diagram describes the current API. The separate [bounded orchestration package](docs/agent-orchestration.md) supports completed-turn PostgreSQL history through an injected store. It has no API or dashboard connection.
+
 ```
 Nurse types message  →  POST /chat  →  LangGraph Agent:
     START
@@ -100,6 +103,7 @@ Nurse types message  →  POST /chat  →  LangGraph Agent:
 | **Alert History** | `app/backend/services/history.py` | PostgreSQL alert retrieval |
 | **LLM Prompts** | `app/backend/services/prompts.py` | Clinical prompt templates (basic + enriched) |
 | **LangGraph Agent** | `app/backend/agent/chatbot_graph.py` | `ChatbotGraphBuilder` class — StateGraph + MemorySaver |
+| **Standalone orchestration** | `app/backend/orchestration/` | Async LangGraph, scoped tools, turn budgets and completed-turn checkpoints |
 | **Patient tools** | `app/backend/mcp_tools/patient_tools.py` | `PatientToolkit` class — `StructuredTool` wrappers |
 | **Core Router** | `app/backend/routers/core.py` | `/` `/health` `/health/rag` `/history` `/upload` |
 | **Patients Router** | `app/backend/routers/patients.py` | CRUD for Patient + MedicalHistory |
@@ -256,7 +260,7 @@ For a verified new database, enable pgvector and create the four ORM tables, inc
 python init_db.py
 ```
 
-`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has the schemas from migrations 001 and 002.
+`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has the schemas from migrations 001 and 002. The standalone [conversation schema](docs/agent-orchestration.md#completed-turn-checkpoints) is outside application setup.
 
 ### 6. Controlled startup and shutdown
 
@@ -360,7 +364,7 @@ compiled = ChatbotGraphBuilder(toolkit.get_tools()).build()
 
 **Available structured tools**
 
-LangGraph’s `ToolNode` executes four LangChain `StructuredTool` wrappers in process. The `mcp_tools` directory contains these local tools. Model Context Protocol (MCP) client-server integration remains planned.
+LangGraph’s `ToolNode` executes four LangChain `StructuredTool` wrappers in process. The `mcp_tools` directory contains these local tools. The separate [synthetic MCP adapter](docs/agent-orchestration.md#synthetic-mcp-executor) uses the official Python SDK. [Controlled tests](docs/agent-orchestration.md#controlled-phase-11-results) exercised local stdio and completed-turn persistence together with a synthetic model. The adapter remains disconnected from the live tools and routes.
 
 | Tool | Description |
 |------|-------------|
@@ -430,7 +434,7 @@ Follow the [immediate roadmap](docs/PROJECT_STATE.md#immediate-roadmap) for revi
 | **Multi-vital analysis** | Use existing SpO2 readings and add BP; detect dangerous vital combinations |
 | **Human-in-the-loop** | `interrupt()` node before saving AI advice — nurse approves/edits |
 | **RAG evaluation page** | Show retrieved chunks + similarity scores per alert |
-| **MCP client-server integration** | Expose the patient tools through a FastMCP server and connect the chatbot as an MCP client |
+| **MCP application integration** | Evaluate authorized patient tools after security review and explicit activation approval |
 
 ---
 
