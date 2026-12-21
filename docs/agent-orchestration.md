@@ -4,11 +4,17 @@
 
 ## Trust and ownership
 
-A trusted host supplies the frozen [Scope](../app/backend/orchestration/contracts.py) separately from a Turn. Only synthetic hosts are currently supported. A future authentication layer must establish organization, principal, patient access and capabilities independently. Never build permissions from model output, a conversation handle or a request's patient ID.
+A trusted host supplies the frozen [Scope](../app/backend/orchestration/contracts.py) separately from a Turn. Only synthetic hosts are currently supported. The [standalone authorization service](authorization.md) derives this scope from an independently established principal and trusted membership, role and patient-access facts. The [combined test driver](authentication.md#combined-security-verification) resolves identity through the standalone JWT verifier and binding reader. Live provider integration remains pending. Never build permissions from model output, a conversation handle or a request's patient ID.
 
 A handle must be a canonical lowercase hyphenated UUIDv4 string. Both the graph and the session coordinator validate handles before invoking a reader. A raw graph without a handle starts empty. A handle without a reader is denied. The async HistoryReader receives the trusted scope and handle and returns up to 32 immutable text entries or None for denial. Use Conversations for durable turns. Its per-turn reader acquires a lease instead of using the graph's default reader.
 
 The compiled graph carries only control flow in its channels. Each run receives fresh runtime context, counters, evidence, call IDs and ledger. Adapters must be concurrency-safe, implement native async operations without hidden retries, close their own resources and keep sensitive payloads out of logs and tracing.
+
+### Message and history text integrity
+
+The standalone graph requires an exact Python `str` message. A different type returns `UNSUPPORTED`. More than 1,024 characters returns `BUDGET_EXHAUSTED` before encoding. Embedded NUL or failure to encode strictly as UTF-8 returns `UNSUPPORTED` before routing, history acquisition or model dispatch. Empty and whitespace-only messages still request clarification. Routing normalizes only for matching and the prompt retains the original message.
+
+A reader returning `None` denies access. Other results must be a tuple of at most 32 exact strings. Invalid shape yields `DEPENDENCY_FAILURE`. Before the first model call, the graph checks the combined context size first, so even malformed text over budget yields `BUDGET_EXHAUSTED`. It then checks history once for NUL and strict UTF-8 encodability using the same [text validator](../app/backend/orchestration/policy.py). Invalid text yields `DEPENDENCY_FAILURE` without model or tool execution. The session coordinator skips publication and attempts normal lease release. Blank entries and odd-length tuples from custom readers are preserved exactly. Durable checkpoint pair rules remain separate.
 
 ## Routing and invocation
 
@@ -44,6 +50,31 @@ Call IDs must be unique throughout the turn and contain 1–64 ASCII letters, di
 - Outcomes distinguish success, clarification required, unsupported, denied, budget exhausted, invalid model output and dependency failure. Only success carries answer text. Each answer needs at least one nonblank accepted tool result from this turn. This does not prove grounding, completeness or accuracy.
 - Requests count all list entries. Ledger entries begin rejected until attempted and finish completed or failed. Unattempted entries include a stopped batch's remaining members. Rejected count equals requests minus attempts. Unknown names are never echoed. tools_used includes successful executions in order, including repeats and successful calls before a later failure.
 
+### Tool-result and final-answer text integrity
+
+After strict type and character-limit checks, the [graph](../app/backend/orchestration/graph.py) uses [valid_result_text](../app/backend/orchestration/policy.py) before accepting an observation or final answer. Text must be nonblank, contain no NUL and encode strictly as UTF-8. Accepted text retains all whitespace and Unicode characters exactly.
+
+- An oversized tool result exhausts the budget before encoding. Other invalid tool text causes dependency failure. The attempted entry fails, earlier completions remain recorded and the remaining calls stay rejected. No further model call occurs.
+- Invalid or oversized final text yields invalid model output without answer text. The coordinator skips publication, attempts normal lease release and preserves the previous completed checkpoint.
+
+These structural checks do not establish trust in retrieved content or prevent semantic prompt injection or sensitive disclosure. Grounding and clinical correctness require separate controls.
+
+### Host-selected answer mode
+
+For standalone synthetic use, the trusted host imports `OutputMode` from [contracts.py](../app/backend/orchestration/contracts.py) and constructs the graph with the desired policy.
+
+```python
+agent = Orchestrator(model, execute, enabled=enabled, output_mode=OutputMode.EXTRACTIVE)
+```
+
+Omitting the keyword retains `OutputMode.FREE_TEXT` for compatibility. This requires accepted current-turn evidence but permits independently authored text. Only enum members are accepted. Raw strings, booleans and None raise TypeError at construction. The graph snapshots the selection per turn. There is no override in the request, prompt content, tool output or model response.
+
+In extractive mode the existing final text must occur as one contiguous span exactly once across all accepted observations in this turn, including earlier batches and overlapping occurrences. [extract_answer](../app/backend/orchestration/policy.py) returns the matching source slice without trimming, case folding or Unicode normalization. History contributes no matches. A historical answer may qualify again if it occurs uniquely in fresh evidence.
+
+Missing or ambiguous matches yield `INVALID_MODEL_OUTPUT` without answer text, retry or fallback. Completed tool entries remain recorded. The coordinator skips publication and attempts normal lease release. On success the excerpt itself can enter history as the answer, potentially carrying sensitive data or instructions into later turns.
+
+This establishes textual provenance only. For example, “available” occurs uniquely in “not available”. A quoted instruction can also pass. Selection does not establish relevance, completeness, truth, clinical correctness, privacy or resistance to prompt injection. Scripted models test deterministic checks only. Before any application activation, explicitly select and enforce an approved output policy and resolve disclosure and retention requirements. The compatibility default supplies no extraction guarantee.
+
 ## Completed-turn checkpoints
 
 [Conversations](../app/backend/orchestration/sessions.py) coordinates [ConversationStore](../app/backend/orchestration/conversation_store.py) and Orchestrator. LangGraph channels contain only routing state. The application persists completed command and answer pairs and begins each new turn from the last committed history. There is no native LangGraph saver, graph replay or mid-turn resumption.
@@ -67,12 +98,28 @@ The trusted host must reauthorize every operation. Revoked or narrowed permissio
 4. A failure or cancellation before publication leaves the checkpoint intact. Attempt only a fenced release with up to two seconds of additional cleanup. If the process exits, the release fails or acquisition acknowledgement is lost, allow expiry and reclaim. Generation gaps are expected.
 5. A rollback before commit preserves the previous checkpoint. After publication starts, never issue a compensating write or automatically retry. A missing acknowledgement yields PUBLICATION_UNKNOWN without answer text. Cancellation propagates and can race commit. In either case the complete pair may already be durable. Reload with fresh authorization and inspect completed generation and history before deciding whether a new turn is needed. There is no exactly-once client retry guarantee. A lost create acknowledgement can leave an orphan row and an uncertain clear must be treated as inaccessible until rechecked.
 
+## Standalone turn audit metadata
+
+The optional [project_turn(operation_id, outcome)](../app/backend/orchestration/audit.py) function builds a frozen, in-memory `TurnAudit`. The trusted host generates a fresh `uuid.uuid4()` for each operation. The function requires an actual version-4 UUID object. Type and version checks cannot establish randomness, uniqueness or trusted origin. There is no global identifier registry.
+
+Supply the returned `Orchestrator.run()` outcome for a raw graph turn. Graph success says nothing about durable publication. For coordinated turns supply only the final `Conversations.run()` outcome, preserving `OWNERSHIP_LOST` and `PUBLICATION_UNKNOWN`. If cancellation propagates there is no returned outcome to project. Cancellation auditing needs a separate lifecycle boundary.
+
+The only fields are `operation_id`, terminal `status`, model attempts (`models`), graph `steps` and tool counts (`requests`, `attempts`, `rejected`, `completed`, `failed`). Rejections equal requests minus attempts, including oversized batches without individual records. Completed plus failed must equal attempts. Nonterminal records, invalid types and inconsistent counts raise a fixed, content-free ValueError. The function neither reads answer text or tool names nor derives rejection reasons.
+
+The projection has no sink or execution hooks. It supplies no durable audit trail, authentication or authorization event recording, human review enforcement, delivery, integrity guarantees, retention or access controls. Counts and correlation IDs can be linkable. It provides neither anonymization, complete security accountability nor protection against a malicious trusted host.
+
+Run the [projection checks](../tests/unit/test_agent_audit.py) with the synthetic graph and coordinator suites from the repository root.
+
+```sh
+SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 ../.sentinel-phase12-venv/bin/python -m pytest -q tests/unit/test_agent_audit.py tests/unit/test_agent_orchestration.py tests/unit/test_agent_sessions.py --tb=short -ra
+```
+
 ## Offline verification
 
 From the repository root with existing development dependencies, run
 
 ```sh
-SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit/test_agent_orchestration.py tests/unit/test_agent_sessions.py --tb=short -ra
+SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 python -m pytest -q tests/unit/test_agent_orchestration.py tests/unit/test_agent_sessions.py --tb=short -ra
 ruff check app/backend/orchestration tests/unit/test_agent_orchestration.py tests/unit/test_agent_sessions.py tests/integration/test_agent_conversations_postgres.py
 ruff format --check app/backend/orchestration tests/unit/test_agent_orchestration.py tests/unit/test_agent_sessions.py tests/integration/test_agent_conversations_postgres.py
 ```

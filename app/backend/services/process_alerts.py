@@ -37,8 +37,8 @@ class ProcessAlerts:
             self._rag_agent = MedicalRAG()
             try:
                 await self._rag_agent.initialize()
-            except Exception as e:
-                logger.error(f"Failed to initialize RAG service: {e}", exc_info=True)
+            except Exception:
+                logger.error("Failed to initialize RAG service")
                 self._rag_agent = None
                 raise
         return self._rag_agent
@@ -82,8 +82,8 @@ class ProcessAlerts:
                 defaults["chronic_conditions"] = history.chronic_conditions or "None"
                 defaults["notes"] = history.notes or "None"
 
-        except Exception as e:
-            logger.warning(f"Could not fetch patient context for {patient_id}: {e}")
+        except Exception:
+            logger.warning("Could not fetch patient context")
 
         return defaults
 
@@ -119,7 +119,7 @@ class ProcessAlerts:
             try:
                 rag_agent = await self._get_rag_agent()
             except RuntimeError as e:
-                logger.error(f"RAG service unavailable: {e}")
+                logger.error("RAG service unavailable")
                 return {
                     "status": "failed",
                     "reason": "rag_service_unavailable",
@@ -151,10 +151,7 @@ class ProcessAlerts:
 
                 advice = await rag_agent._call_ollama_llm(full_prompt)
 
-                logger.debug(
-                    f"Saving alert for patient {patient_id} "
-                    f"| HR: {hr} | Context used: {bool(context)}"
-                )
+                logger.debug("Saving clinical alert")
 
                 # Save alert to DB
                 try:
@@ -166,16 +163,13 @@ class ProcessAlerts:
                     )
                     session.add(new_alert)
                     await session.commit()
-                    logger.info(
-                        f"💾 Alert saved | Patient: {patient_id} "
-                        f"| HR: {hr} | Status: {data.get('status')}"
-                    )
+                    # Preserve post-commit failure behaviour for malformed status values.
+                    format(data.get("status"))
+                    logger.info("Clinical alert saved")
                     return {"status": "success", "advice": advice, "saved": True}
 
                 except Exception as db_error:
-                    logger.error(
-                        f"Failed to save alert to DB: {db_error}", exc_info=True
-                    )
+                    logger.error("Failed to save clinical alert")
                     return {
                         "status": "partial_success",
                         "advice": advice,
@@ -184,11 +178,11 @@ class ProcessAlerts:
                     }
 
         except ValueError as e:
-            logger.error(f"Invalid input for alert: {e}")
+            logger.error("Invalid alert input")
             return {"status": "failed", "reason": "validation_error", "message": str(e)}
         except asyncio.TimeoutError as e:
-            logger.error(f"RAG service timeout: {e}")
+            logger.error("RAG service timeout")
             return {"status": "failed", "reason": "timeout", "message": str(e)}
         except Exception as e:
-            logger.error(f"Unexpected error processing alert: {e}", exc_info=True)
+            logger.error("Unexpected alert processing failure")
             return {"status": "failed", "reason": "unknown_error", "message": str(e)}

@@ -106,8 +106,7 @@ def async_retry(retry_config: RetryConfig):
                     if attempt == retry_config.max_attempts:
                         logger.error(
                             f"❌ All {retry_config.max_attempts} attempts failed "
-                            f"for {func.__name__}: {e}",
-                            exc_info=True,
+                            f"for {func.__name__}"
                         )
                         raise
 
@@ -122,16 +121,14 @@ def async_retry(retry_config: RetryConfig):
                         delay += random.uniform(0, 0.1 * delay)
 
                     logger.warning(
-                        f"⚠️  Attempt {attempt} failed for {func.__name__}: {e}. "
+                        f"⚠️  Attempt {attempt} failed for {func.__name__}. "
                         f"Retrying in {delay:.2f}s..."
                     )
                     await asyncio.sleep(delay)
 
-                except Exception as e:
+                except Exception:
                     # Don't retry on non-retriable exceptions
-                    logger.error(
-                        f"Non-retriable error in {func.__name__}: {e}", exc_info=True
-                    )
+                    logger.error(f"Non-retriable error in {func.__name__}")
                     raise
 
             # Should not reach here, but defensive coding

@@ -76,9 +76,7 @@ class KafkaConsumerService:
                     reconnect_backoff_max_ms=KAFKA_RECONNECT_BACKOFF_MAX_MS,
                 )
                 retry_count = 0
-                logger.info(
-                    f"📡 Kafka connected, monitoring topic: {KAFKA_CONSUMER_TOPIC}"
-                )
+                logger.info("Kafka consumer connected")
                 while True:
                     await self._poll_once()
             except asyncio.CancelledError:
@@ -87,11 +85,12 @@ class KafkaConsumerService:
                     f"{self._messages_processed} alerts"
                 )
                 raise
-            except (KafkaError, ConnectionError) as exc:
+            except (KafkaError, ConnectionError):
                 retry_count += 1
                 logger.error(
-                    f"⚠️  Kafka connection failed "
-                    f"(attempt {retry_count}/{KAFKA_MAX_RETRIES}): {exc}"
+                    "Kafka connection failed (attempt %d/%d)",
+                    retry_count,
+                    KAFKA_MAX_RETRIES,
                 )
                 if retry_count < KAFKA_MAX_RETRIES:
                     logger.info(f"🔄 Retrying in {KAFKA_RETRY_DELAY_SECONDS}s...")
@@ -118,8 +117,8 @@ class KafkaConsumerService:
                     await self._handle_record(record.value)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
-            logger.error(f"❌ Error polling Kafka: {exc}", exc_info=True)
+        except Exception:
+            logger.error("Kafka poll failed")
             await asyncio.sleep(1)
 
     async def _handle_record(self, data: dict) -> None:
@@ -131,8 +130,8 @@ class KafkaConsumerService:
                 )
                 self._messages_processed += 1
                 logger.debug(f"✅ Processed {self._messages_processed} critical alerts")
-        except Exception as exc:
-            logger.error(f"❌ Error processing message: {exc}", exc_info=True)
+        except Exception:
+            logger.error("Kafka record processing failed")
 
     def _close_consumer(self) -> None:
         """Safely close the underlying KafkaConsumer."""
@@ -140,6 +139,6 @@ class KafkaConsumerService:
             try:
                 self._consumer.close()
                 logger.info("🔌 Kafka consumer closed")
-            except Exception as exc:
-                logger.warning(f"⚠️  Error closing Kafka consumer: {exc}")
+            except Exception:
+                logger.warning("Kafka consumer close failed")
             self._consumer = None

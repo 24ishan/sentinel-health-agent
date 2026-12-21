@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel · Synthetic security demo</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f6;color:#173145;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:5vh 4vw}
+header{display:flex;align-items:center;gap:12px;font-weight:750}
+header span,b{font:600 .76rem ui-monospace,monospace;letter-spacing:.03em}
+header span{border-left:1px solid #94abb6;padding-left:12px;color:#416173}
+h1{font-size:clamp(1.8rem,4vw,2.65rem);letter-spacing:-.04em;margin:24px 0 0}
+p{color:#476275;margin:6px 0 24px}
+article{display:grid;grid-template-columns:2fr 3fr;gap:24px}
+h2{font-size:1rem;margin:0 0 12px}
+button,section{background:white;border:1px solid #cedde1;border-radius:14px}
+button{display:block;width:100%;text-align:left;font:inherit;font-weight:650;padding:16px;margin-bottom:10px;color:inherit;cursor:pointer}
+button:after{content:"→";float:right;margin-top:-2.3em;color:#00746d}
+button:hover,button[aria-pressed=true]{border-color:#067368;background:#e1f6f0;box-shadow:inset 3px 0 #067368}
+button:focus-visible{outline:3px solid #235fb1}
+small{display:block;font-size:.84rem;font-weight:400;color:#466171;margin:3px 20px 0 0}
+section{padding:22px}
+dl{display:flex;background:#15344a;color:white;border-radius:10px;padding:14px;margin:0;gap:12px}
+dl div{flex:1}dt{font-size:.78rem;color:#c0dee5}dd{margin:0;font-size:1.15rem;font-weight:650;white-space:nowrap}
+ol{margin:12px 0 0;padding:0;list-style:none;counter-reset:steps}
+li{display:flex;align-items:center;gap:10px;padding:11px 6px;border-bottom:1px solid #e7eef1;counter-increment:steps;font-size:.92rem}
+li:before{content:counter(steps,decimal-leading-zero);font:13px monospace}
+li b{margin-left:auto}
+.Passed b,.Passed:before{color:#006a56}
+.Stopped{background:#ffede6;color:#9d361b;font-weight:700;border-left:4px solid #ca4a24}
+.Skipped,.Waiting{color:#586c7b}
+footer{margin-top:22px;color:#526878;font-size:.85rem}
+@media(max-width:760px){article{grid-template-columns:1fr;gap:10px}section{padding:12px}dl{gap:6px}main{padding-top:20px}}
+</style>
+</head>
+<body><main>
+<header>Sentinel <span>SYNTHETIC SECURITY DEMO</span></header>
+<h1>Where does the request stop?</h1>
+<p>Choose a scenario to run a fresh request. Compare the two 403 responses to see which check blocks each one.</p>
+<article>
+<form method="post"><h2>Run a scenario</h2>$buttons</form>
+<section aria-label="Latest request"><h2>Request trace</h2>
+<dl><div><dt>Outcome</dt><dd>$outcome</dd></div><div><dt>Agent calls</dt><dd>$agent</dd></div><div><dt>Executor calls</dt><dd>$executor</dd></div></dl>
+<ol>$steps</ol>
+</section>
+</article>
+<footer>Learning only · No production login or clinical use. This synthetic role permits profile reads only for the assigned patient. Database rows, model responses and tool results are simulated.</footer>
+</main></body></html>

@@ -16,6 +16,7 @@ from .contracts import (
     Model,
     Observation,
     Outcome,
+    OutputMode,
     Prompt,
     Record,
     Scope,
@@ -24,7 +25,15 @@ from .contracts import (
     Turn,
     valid_handle,
 )
-from .policy import ROUTES, StopTurn, authorize, route
+from .policy import (
+    ROUTES,
+    StopTurn,
+    authorize,
+    extract_answer,
+    route,
+    valid_result_text,
+    valid_text,
+)
 
 MAX_MESSAGE = 1024
 MAX_CONTEXT = 16384
@@ -43,6 +52,7 @@ class _TurnState:
     deadline: float
     prompt: Prompt
     owner: asyncio.Task
+    output_mode: OutputMode
     models: int = 0
     steps: int = 0
     requests: int = 0
@@ -107,8 +117,10 @@ class _TurnState:
         ):
             raise StopTurn(Status.INVALID_MODEL_OUTPUT)
         if not calls:
-            if not text.strip() or not self.prompt.observations:
+            if not valid_result_text(text) or not self.prompt.observations:
                 raise StopTurn(Status.INVALID_MODEL_OUTPUT)
+            if self.output_mode is OutputMode.EXTRACTIVE:
+                text = extract_answer(text, self.prompt.observations)
             self.answer = text
             return
         if (
@@ -133,7 +145,11 @@ class Orchestrator:
         enabled: frozenset[Tool],
         history: HistoryReader | None = None,
         limits: Limits = Limits(),
+        output_mode: OutputMode = OutputMode.FREE_TEXT,
     ):
+        if type(output_mode) is not OutputMode:
+            raise TypeError("output_mode must be an OutputMode")
+        self._output_mode = output_mode
         self.model = model
         self.execute = execute
         self.history = history
@@ -156,6 +172,10 @@ class Orchestrator:
         turn.step()
         if turn.models >= turn.limits.models or turn.context_size() > MAX_CONTEXT:
             raise StopTurn(Status.BUDGET_EXHAUSTED)
+        if turn.models == 0 and not all(
+            valid_text(item) for item in turn.prompt.history
+        ):
+            raise StopTurn(Status.DEPENDENCY_FAILURE)
         raw = await turn.invoke(turn.limits.model_seconds, self.model, turn.prompt)
         turn.parse(raw)
         return {"next_node": END if turn.answer else "tools"}
@@ -176,7 +196,7 @@ class Orchestrator:
                     raise StopTurn(Status.DEPENDENCY_FAILURE)
                 if len(result) > MAX_RESULT:
                     raise StopTurn(Status.BUDGET_EXHAUSTED)
-                if not result.strip():
+                if not valid_result_text(result):
                     raise StopTurn(Status.DEPENDENCY_FAILURE)
                 observation = Observation(call_id, call.tool, result)
                 p = turn.prompt
@@ -206,12 +226,17 @@ class Orchestrator:
             deadline,
             Prompt("", (), frozenset(), ()),
             asyncio.current_task(),
+            self._output_mode,
         )
         try:
             async with asyncio.timeout_at(deadline):
                 turn.check()
+                if type(request.message) is not str:
+                    raise StopTurn(Status.UNSUPPORTED)
                 if len(request.message) > MAX_MESSAGE:
                     raise StopTurn(Status.BUDGET_EXHAUSTED)
+                if not valid_text(request.message):
+                    raise StopTurn(Status.UNSUPPORTED)
                 intent = route(request.message)
                 if isinstance(intent, Status):
                     raise StopTurn(intent)

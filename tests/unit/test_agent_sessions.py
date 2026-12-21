@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import asyncpg
 
 with patch("dotenv.load_dotenv"):
     from app.backend.orchestration.contracts import (
+        OutputMode,
         Scope,
         Status,
         Tool,
@@ -420,5 +421,103 @@ def test_untrusted_snapshot_does_not_supply_published_history():
         await denied(
             store.publish(SCOPE, lease, "profile", "repeat"), Status.OWNERSHIP_LOST
         )
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("invalid", ["private\0data", "private\ud800", "private\udfff"])
+def test_invalid_answer_releases_without_publication(invalid, caplog):
+    async def scenario():
+        db = Transactions()
+        c = build(db)
+        handle = await c.create(SCOPE)
+        turn = Turn("profile", handle)
+        assert (await c.run(turn, SCOPE)).status == Status.SUCCESS
+        previous = await c.load(SCOPE, handle)
+        c.agent.model = AsyncMock(side_effect=[REQUEST, dict(ANSWER, text=invalid)])
+        with (
+            patch.object(c.store, "publish", wraps=c.store.publish) as publish,
+            patch.object(c.store, "release", wraps=c.store.release) as release,
+        ):
+            result = await c.run(turn, SCOPE)
+            publish.assert_not_called()
+            release.assert_awaited_once()
+        assert result.status == Status.INVALID_MODEL_OUTPUT and result.text is None
+        assert "private" not in repr(result) + caplog.text
+        assert (await c.load(SCOPE, handle)) == previous
+        assert db.rows[UUID(handle)].token is None
+        assert db.opens == db.closes
+
+    asyncio.run(scenario())
+
+
+def test_invalid_history_releases_without_publication():
+    from dataclasses import replace
+
+    async def scenario():
+        db = Transactions()
+        c = build(db)
+        handle = await c.create(SCOPE)
+        turn = Turn("profile", handle)
+        assert (await c.run(turn, SCOPE)).status == Status.SUCCESS
+        previous = await c.load(SCOPE, handle)
+        claim = c.store.claim
+
+        async def corrupt_snapshot(scope, handle):
+            lease = await claim(scope, handle)
+            snapshot = replace(lease.checkpoint, history=("profile", "bad\0answer"))
+            return replace(lease, checkpoint=snapshot)
+
+        c.agent.model.reset_mock()
+        c.agent.execute.reset_mock()
+        with (
+            patch.object(c.store, "claim", corrupt_snapshot),
+            patch.object(c.store, "publish", wraps=c.store.publish) as publish,
+            patch.object(c.store, "release", wraps=c.store.release) as release,
+        ):
+            result = await c.run(turn, SCOPE)
+            publish.assert_not_called()
+            release.assert_awaited_once()
+        assert result.status == Status.DEPENDENCY_FAILURE and result.text is None
+        c.agent.model.assert_not_called()
+        c.agent.execute.assert_not_called()
+        assert (await c.load(SCOPE, handle)) == previous
+        assert db.rows[UUID(handle)].token is None
+        assert db.opens == db.closes
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "current",
+    ["different evidence", "synthetic answer / synthetic answer"],
+    ids=["previous-turn-only", "ambiguous"],
+)
+def test_extractive_checkpoint_rejects_nonunique_evidence(current):
+    async def scenario():
+        db = Transactions()
+        model = AsyncMock(side_effect=[REQUEST, ANSWER, REQUEST, ANSWER])
+        tool = AsyncMock(side_effect=["source: synthetic answer.", current])
+        agent = Orchestrator(
+            model, tool, enabled=ALL, output_mode=OutputMode.EXTRACTIVE
+        )
+        c = Conversations(agent, ConversationStore(db))
+        handle = await c.create(SCOPE)
+        turn = Turn("profile", handle)
+        assert (await c.run(turn, SCOPE)).status == Status.SUCCESS
+        previous = await c.load(SCOPE, handle)
+        assert previous.history == ("profile", ANSWER["text"])
+        with (
+            patch.object(c.store, "publish", wraps=c.store.publish) as publish,
+            patch.object(c.store, "release", wraps=c.store.release) as release,
+        ):
+            outcome = await c.run(turn, SCOPE)
+            publish.assert_not_called()
+            release.assert_awaited_once()
+        assert outcome.status == Status.INVALID_MODEL_OUTPUT and outcome.text is None
+        assert outcome.tools_used == (Tool.PROFILE,)
+        assert (await c.load(SCOPE, handle)) == previous
+        assert db.rows[UUID(handle)].token is None
+        assert db.opens == db.closes
 
     asyncio.run(scenario())
