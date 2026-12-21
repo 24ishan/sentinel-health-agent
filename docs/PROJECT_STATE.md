@@ -4,7 +4,7 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 12 is complete locally within the standalone synthetic scope.** The consolidated changes await independent closure review before publication. Hosted CI, merge and application activation remain pending. The [security boundaries](../README.md#standalone-security-boundaries) are separate from the live API and enrichment worker. The application changes reduce sensitive diagnostic logging. They leave response and advice publication contracts unchanged.
+**Phase 12 is complete within the standalone synthetic scope.** [PR #29](https://github.com/24ishan/sentinel-health-agent/pull/29) merged head `63d28f554dcae3cfb1d9e03dd237d11c94f89571` into `main` at `9375fa020f2d223692da7ff0c0585de794e332d8`. Both [hosted CI runs](#phase-12-hosted-verification) passed. Application activation remains pending. The [security boundaries](../README.md#standalone-security-boundaries) are separate from the live API and enrichment worker. The application changes reduce sensitive diagnostic logging. They leave response and advice publication contracts unchanged.
 
 **Phase 12.6B passed independent ChatGPT artifact and evidence review with no blocking defects.** Review verified SHA-256 `53d555fcd1f185fadc191a410f9f9c82976e58a0ee7ef78a29278ed5ccc48f2e`, all 49 paths and blob-index pairs, two documentation-only changes, 47 unchanged sections, reverse applicability, whitespace and an empty staged diff. The reviewer did not repeat [Codex’s single PostgreSQL run](authentication.md#controlled-combined-results). The 13-request scenario used extractive output. The four demo cases retain free-text compatibility.
 
@@ -135,8 +135,8 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Review the consolidated Phase 12 patch and PR draft before staging or publication. Any repeat of the disposable scenario, durable human review or application integration requires separate approval.
-2. Before activation, resolve provider compatibility, key distribution and rotation, token replay and online revocation. Address separate authentication and authorization statement snapshots, in-flight identity, membership and patient-grant revocation, and [conversation invalidation and outstanding-turn fencing after revocation and regrant](authorization.md#read-consistency-and-revocation). Guardrails, human oversight, audit and privacy, clinical correctness, hosted CI and application activation readiness remain open.
+1. Require separate approval before repeating the disposable security scenario, implementing durable human review or integrating the standalone controls into the application.
+2. Before activation, resolve provider compatibility, key distribution and rotation, token replay and online revocation. Address separate authentication and authorization statement snapshots, in-flight identity, membership and patient-grant revocation, and [conversation invalidation and outstanding-turn fencing after revocation and regrant](authorization.md#read-consistency-and-revocation). Guardrails, human oversight, audit and privacy, clinical correctness and application activation readiness remain open.
 3. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
 Third-party logging, tracing, SQL parameters, application responses, historical logs, access controls, retention and disclosure policies still require review. Durable security auditing, accountability and lifecycle audit delivery remain outstanding. The enrichment worker can make structurally valid clinical advice available through alert history without a human decision. Neither the audit projection nor the standalone review gate changes these paths.
@@ -168,6 +168,17 @@ Neither decision extends the current checkpoint or authorizes application activa
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+### Phase 12 hosted verification
+
+The independently verified GitHub results show that both the **Ruff** and **Unit tests** jobs passed on each run.
+
+| Event | Revision | Successful run |
+| --- | --- | --- |
+| PR #29 | `63d28f5` | [PR CI #25](https://github.com/24ishan/sentinel-health-agent/actions/runs/50906877175) |
+| Push to `main` | `9375fa0` | [Main CI #26](https://github.com/24ishan/sentinel-health-agent/actions/runs/50908102992) |
+
+The [CI workflow](../.github/workflows/ci.yml) covers offline checks. [Controlled PostgreSQL verification](authentication.md#controlled-combined-results) ran separately. The merge did not apply migrations 005 or 006 to the application database or activate the standalone controls.
 
 ### Phase 12 consolidated offline regression
 
