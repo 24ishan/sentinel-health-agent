@@ -67,6 +67,14 @@ Ingestion validates each record without AI. Normal readings create no alert. Abn
 
 FastAPI serves persisted alerts through `GET /history` while advice is pending. The enrichment worker claims alerts independently and updates the same rows with advice or failure state.
 
+### Standalone security boundaries
+
+The [combined synthetic scenario](docs/authentication.md#combined-security-verification) connects JWT verification and identity bindings to patient authorization and the bounded agent. Existing API routes and the dashboard do not enforce these controls. The [activation prerequisites](docs/PROJECT_STATE.md#immediate-roadmap) remain open.
+
+- The host supplies an authorized scope. The graph checks tool arguments and permissions before dispatch and validates message, history, observation and answer text. Optional [extractive output](docs/agent-orchestration.md#host-selected-answer-mode) requires a unique current-turn excerpt. It cannot establish truth, clinical safety or appropriate disclosure.
+- [Turn audit metadata](docs/agent-orchestration.md#standalone-turn-audit-metadata) contains in-memory status and counts with a host-generated correlation ID. There is no durable security audit sink.
+- The [synthetic advice gate](docs/alert-persistence-foundation.md#standalone-synthetic-advice-review) controls release on one event loop. The existing enrichment worker still makes generated advice available without human approval. [Targeted logging changes](docs/alert-persistence-foundation.md#targeted-diagnostic-privacy) reduce sensitive diagnostics while leaving API responses unchanged.
+
 ### Nurse Chatbot Flow
 
 The diagram describes the current API. The separate [bounded orchestration package](docs/agent-orchestration.md) supports completed-turn PostgreSQL history through an injected store. It has no API or dashboard connection.
@@ -103,6 +111,8 @@ Nurse types message  →  POST /chat  →  LangGraph Agent:
 | **Alert History** | `app/backend/services/history.py` | PostgreSQL alert retrieval |
 | **LLM Prompts** | `app/backend/services/prompts.py` | Clinical prompt templates (basic + enriched) |
 | **LangGraph Agent** | `app/backend/agent/chatbot_graph.py` | `ChatbotGraphBuilder` class — StateGraph + MemorySaver |
+| **Standalone authentication** | `app/backend/authentication/` | [Verifies JWT access tokens](docs/authentication.md) using local RSA keys. Includes a PostgreSQL identity-binding reader and an opt-in FastAPI dependency. The [test-only browser demo](docs/authentication.md#local-synthetic-security-demo) uses simulated data. No live provider or existing route integration. |
+| **Standalone authorization** | `app/backend/authorization/` | [Derives an orchestration scope](docs/authorization.md) from independently supplied identity and trusted grants. An optional [PostgreSQL reader](docs/authorization.md#postgresql-authorization-records) loads trusted facts. No API integration. |
 | **Standalone orchestration** | `app/backend/orchestration/` | Async LangGraph, scoped tools, turn budgets and completed-turn checkpoints |
 | **Patient tools** | `app/backend/mcp_tools/patient_tools.py` | `PatientToolkit` class — `StructuredTool` wrappers |
 | **Core Router** | `app/backend/routers/core.py` | `/` `/health` `/health/rag` `/history` `/upload` |
@@ -131,6 +141,9 @@ sentinel-health-agent/
 │   │   ├── models.py                  # SQLAlchemy 2.x ORM models (4 tables)
 │   │   ├── schemas.py                 # Pydantic request/response schemas
 │   │   ├── constants.py               # Kafka + app-level constants
+│   │   ├── authentication/            # Standalone JWT verification and identity binding
+│   │   ├── authorization/             # Trusted grants and patient scope
+│   │   ├── orchestration/             # Standalone bounded agent and turn metadata
 │   │   ├── agent/
 │   │   │   └── chatbot_graph.py       # ChatbotGraphBuilder (LangGraph StateGraph)
 │   │   ├── mcp_tools/
@@ -140,6 +153,7 @@ sentinel-health-agent/
 │   │   │   ├── patients.py            # /patients CRUD endpoints
 │   │   │   └── chatbot.py             # /chat endpoints + session management
 │   │   ├── services/
+│   │   │   ├── advice_review.py       # Standalone in-memory review gate
 │   │   │   ├── kafka_consumer.py      # Legacy consumer
 │   │   │   ├── process_alerts.py      # Legacy enrichment-first pipeline
 │   │   │   ├── kafka_delivery.py      # Manual offset commits
@@ -260,7 +274,7 @@ For a verified new database, enable pgvector and create the four ORM tables, inc
 python init_db.py
 ```
 
-`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has the schemas from migrations 001 and 002. The standalone [conversation schema](docs/agent-orchestration.md#completed-turn-checkpoints) is outside application setup.
+`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has the schemas from migrations 001 and 002. The standalone [conversation](docs/agent-orchestration.md#completed-turn-checkpoints), [authorization](docs/authorization.md#postgresql-authorization-records) and [external identity binding](docs/authentication.md#external-identity-bindings) schemas are outside application setup.
 
 ### 6. Controlled startup and shutdown
 

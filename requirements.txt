@@ -25,7 +25,7 @@ pgvector==0.3.6
 kafka-python==2.3.0
 
 # --- Security & Auth ---
-python-jose[cryptography]==3.5.0
+PyJWT[crypto]==2.15.1
 passlib[bcrypt]==1.7.4
 pydantic==2.12.5
 pydantic-settings==2.13.1

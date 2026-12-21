@@ -4,7 +4,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .contracts import Invocation, Scope, Status, Tool
+from .contracts import Invocation, Observation, Scope, Status, Tool
 
 
 class Intent(StrEnum):
@@ -22,6 +22,21 @@ ROUTES = {
 }
 
 
+def valid_text(text: str) -> bool:
+    """Check bounded text without imposing a whitespace policy."""
+    if "\x00" in text:
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def valid_result_text(text: str) -> bool:
+    return bool(text.strip()) and valid_text(text)
+
+
 def route(message: str) -> Intent | Status:
     command = " ".join(message.casefold().split())
     if command in {"", "help", "patient", "more"}:
@@ -35,6 +50,23 @@ def route(message: str) -> Intent | Status:
 class StopTurn(Exception):
     def __init__(self, status: Status):
         self.status = status
+
+
+def extract_answer(text: str, observations: tuple[Observation, ...]) -> str:
+    """Return the unique source span for a structurally valid final answer."""
+    match = None
+    for observation in observations:
+        source = observation.result
+        start = source.find(text)
+        if start < 0:
+            continue
+        # The last occurrence also detects overlapping matches.
+        if match is not None or source.rfind(text) != start:
+            raise StopTurn(Status.INVALID_MODEL_OUTPUT)
+        match = source[start : start + len(text)]
+    if match is None:
+        raise StopTurn(Status.INVALID_MODEL_OUTPUT)
+    return match
 
 
 class Arguments(BaseModel):

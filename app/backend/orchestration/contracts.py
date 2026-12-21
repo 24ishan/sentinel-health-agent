@@ -8,6 +8,11 @@ from typing import Awaitable, Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 
+class OutputMode(StrEnum):
+    FREE_TEXT = "free_text"
+    EXTRACTIVE = "extractive"
+
+
 class Tool(StrEnum):
     PROFILE = "get_patient_profile"
     HISTORY = "get_medical_history"

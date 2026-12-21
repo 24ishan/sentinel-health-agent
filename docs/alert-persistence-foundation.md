@@ -151,6 +151,39 @@ On supported loops SIGINT and SIGTERM stop intake and interrupt idle waits. A cl
 
 Worker events report state and maintenance counts without patient identifiers, prompt text, advice or raw exceptions. Third-party client logging, tracing settings and legacy error paths still require deployment review. Validate concurrency, latency margins and recovery behavior with the intended models before wider deployment.
 
+## Standalone synthetic advice review
+
+[AdviceReview](../app/backend/services/advice_review.py) controls access to synthetic advice in one process on one event loop. It owns no clinical alert, database transaction, generation job or lease. The existing worker still writes structurally valid advice directly through `EnrichmentStore.complete()`. No application reader or writer uses the gate. An abnormal alert and its severity must remain available to authorized readers independently of generation, review and release.
+
+### Host and authorization boundary
+
+Use one shared gate for the lifetime of the synthetic exercise. The trusted host supplies a monotonic clock and an async authorization function. Only the host may submit, replace or cancel candidates or query their state. Keep these operations outside model tools and untrusted requests.
+
+- Construct a `Target` from the exact alert ID, event UUID, organization and patient. The host must verify their association. Submit a `GeneratedAdvice` with a finite future deadline in the clock's units. Admission requires an actual nonblank string without NUL that encodes strictly as UTF-8. No normalization occurs.
+- Submission returns a frozen `CandidateRef` binding the target, generated UUID and version. Replacing an existing candidate requires the current reference in `replaces`. The gate checks the alert/event association and target, increments the version and creates a fresh UUID even for identical content.
+- The host independently authenticates each caller. Authorization receives a revalidated `EstablishedIdentity`, the specific `Operation` and the reference, never the advice. Require independent grants for inspection, approval, rejection and ordinary reading. Patient access alone grants no review rights. Only literal True permits the requested operation. Invalid results, denial and operational failures yield generic `ReviewUnavailable`. Cancellation propagates.
+- `inspect` returns pending text to an authorized reviewer. `decide` takes only the identity, reference and APPROVE or REJECT operation. It reauthorizes independently of any earlier inspection and accepts no replacement text. The host must present the exact candidate to the human. The gate cannot prove human attention or clinical correctness.
+
+### Transitions and release
+
+A PENDING candidate may become RELEASED by approval, REJECTED by rejection, CANCELLED by the host, SUPERSEDED by replacement or EXPIRED at or after its deadline. Expiration is evaluated on access, without a timer. It governs pending review only. Approval and release are one locked transition. Duplicate or competing decisions cannot repeat it.
+
+Authorization runs outside the lock. After each authorization await, a locked check verifies the full current reference, required state and pending deadline before disclosure or mutation. No lock spans a human decision. External revocation can still race the local check. A cancelled caller cannot undo a transition already made.
+
+Each ordinary `read` requires fresh authorization and returns only the exact stored text of the current RELEASED candidate. Replacement immediately removes access to prior content, including a prior release. Its historical state remains RELEASED. There is no fallback if the replacement is rejected. This conservative rule is limited to the synthetic exercise.
+
+### Privacy and integration limits
+
+The gate drops its text reference when a candidate is rejected, cancelled, expired or replaced. This cannot erase copies already returned. References and states, including sensitive target identifiers, remain in memory for the gate lifetime. Default representations omit target and advice details. Do not log or serialize private inputs, results or references.
+
+Local ordering does not establish durable replay protection, restart recovery, multi-process coordination or database publication. Integration requires separately reviewed private candidate persistence and access controls, a fenced generation handoff that releases the lease before human review, queue and schema compatibility, authoritative reviewer permissions and entitlement fencing, atomic durable release and reconciliation after lost acknowledgments. Migration 001 requires advice for COMPLETED. Never put pending text in consumer-visible `ai_advice`. Address history, dashboard, chatbot, legacy writer and direct response paths, including historical advice. Lifecycle audit delivery, diagnostic privacy, retention and clinical correctness remain open. Turn audit metadata does not record review decisions.
+
+The [offline review tests](../tests/unit/test_advice_review.py) use synthetic authority, clock and coordinated tasks. Run from the repository root.
+
+```sh
+SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 ../.sentinel-phase12-venv/bin/python -m pytest -q tests/unit/test_advice_review.py tests/unit/test_alert_generation.py tests/unit/test_alert_readers.py tests/unit/test_enrichment_worker.py --tb=short -ra
+```
+
 ## Deployment and recovery
 
 **[Migration 002](../migrations/002_ingestion_rejections.sql) was applied once to the existing local database in E6B. Do not rerun it.** An independent application-user connection verified eight columns, the primary key, source-position uniqueness, five validated checks, table and sequence privileges and zero initial rows. Fresh ORM schemas already include this table.
@@ -232,7 +265,7 @@ The test ran both worker entry coroutines with separate pools and used in-proces
 Local runs on `dcaa74b` plus D4 changes used the project Python environment, PostgreSQL 17.8 and the existing disposable fixtures. Run from the repository root with the local Docker images listed below. Only run integration commands against the approved disposable infrastructure.
 
 ```sh
-SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 python -m pytest -q tests/unit --tb=short -ra
+SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 python -m pytest -q tests/unit --tb=short -ra
 SENTINEL_TEST_PG17=1 SENTINEL_TEST_KAFKA=0 python -m pytest -qs --tb=short --show-capture=no -ra \
   tests/integration/test_alert_migration.py tests/integration/test_alert_ingestion_postgres.py \
   tests/integration/test_rejection_postgres.py tests/integration/test_enrichment_store_postgres.py \
@@ -290,6 +323,18 @@ The fixture verifies container ownership by ID, generated name and label, checks
 
 An initial combined run crashed in asyncpg. Narrowing the fixture's module-cache patch to the synthetic configuration entry avoided reloading native dependencies between suites. The full rerun passed.
 
+## Targeted diagnostic privacy
+
+Phase 12.5C limits the following application log records. Existing severity levels and functional response contracts remain unchanged.
+
+- [Patient routes](../app/backend/routers/patients.py) report registration, update and medical history operations without names or identifiers. [Chat session clearing](../app/backend/routers/chatbot.py) omits the session ID. The [chat graph](../app/backend/agent/chatbot_graph.py) reports compilation, receipt of a response and the number of proposed calls without model identity, patient IDs, response excerpts or proposed names.
+- [MedicalRAG](../app/backend/services/rag_service.py) reports range warnings, empty retrieval, generation and failure categories without measurements or raw errors. The approved Phase 12.5C extension covers the three [retry decorator](../app/utils/retry.py) diagnostics for retryable failures, exhausted attempts and non-retriable failures. They retain operation names, attempts and delay information where applicable while excluding exception details and tracebacks.
+- [Legacy processing](../app/backend/services/process_alerts.py) reports context, inference, validation and persistence outcomes without payload values or exception details. The [legacy consumer](../app/backend/services/kafka_consumer.py) omits topic names, raw errors and tracebacks during connection, polling, processing and close. Retry and processed counts remain visible.
+
+The [diagnostic tests](../tests/unit/test_diagnostic_privacy.py) check synthetic markers, record arguments and traceback fields at DEBUG and above. They call handlers directly with injected dependencies. Both decorated methods, `MedicalRAG._call_ollama_llm` and `MedicalRAG._call_ollama_embeddings`, exercise exhaustion, immediate propagation, recovery with deterministic backoff and jitter, and cancellation during calls and delays. The tests also follow failures through `get_clinical_advice` and `ProcessAlerts.process_critical_alert` with mocked clients. They establish neither anonymization nor comprehensive privacy compliance.
+
+Patient error responses can still echo identifiers. Chat and history responses can contain patient data, session IDs, advice and tool names. Legacy processing still returns advice and raw error strings in some results. Callers must avoid logging these objects or propagated exceptions. Access logs, third-party libraries, tracing, SQL parameters, historical records, access control, retention and disclosure policies require separate review. Diagnostics do not provide durable security auditing or accountability. The enrichment worker still bypasses human review.
+
 ## Operational follow-up
 
-The legacy consumer's misleading shutdown warning remains unresolved. Error logging still needs sanitization to exclude raw payloads, patient details and credentials. See [project state](PROJECT_STATE.md) for current priorities.
+The legacy consumer's misleading shutdown warning remains unresolved. See [targeted diagnostic privacy](#targeted-diagnostic-privacy) for the scope of local logging changes and remaining exposure. See [project state](PROJECT_STATE.md) for current priorities.

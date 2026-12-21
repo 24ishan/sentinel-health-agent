@@ -170,7 +170,7 @@ async def clear_session(session_id: str, request: Request):
     if session_id in graph_cache:
         del graph_cache[session_id]
         _active_sessions.discard(session_id)
-        logger.info(f"🗑️  Cleared chat session: {session_id}")
+        logger.info("Chat session cleared")
 
 
 @router.get("/sessions")

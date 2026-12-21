@@ -4,9 +4,43 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 11 — Independent ChatGPT review approved the consolidated changes for PR preparation following [controlled standalone verification](agent-orchestration.md#controlled-phase-11-results).** Phase 11.3 passed independent ChatGPT source review within the standalone synthetic scope. The live cancellation and combined tests were added subsequently. The consolidated commit, PR, hosted CI and merge remain pending. Verification used synthetic data only. No application migration or chatbot activation occurred.
+**Phase 12 is complete locally within the standalone synthetic scope.** The consolidated changes await independent closure review before publication. Hosted CI, merge and application activation remain pending. The [security boundaries](../README.md#standalone-security-boundaries) are separate from the live API and enrichment worker. The application changes reduce sensitive diagnostic logging. They leave response and advice publication contracts unchanged.
 
-**Phase 11.2 — [completed-turn checkpoints](agent-orchestration.md#controlled-postgresql-results) passed independent ChatGPT source review and controlled disposable PostgreSQL verification.** Review found no blocking source defects. The coordinator scenario was added after review. The standalone code remains unmerged and inactive. Migration 004 ran only on disposable databases. The existing chatbot and registry wiring are unchanged.
+**Phase 12.6B passed independent ChatGPT artifact and evidence review with no blocking defects.** Review verified SHA-256 `53d555fcd1f185fadc191a410f9f9c82976e58a0ee7ef78a29278ed5ccc48f2e`, all 49 paths and blob-index pairs, two documentation-only changes, 47 unchanged sections, reverse applicability, whitespace and an empty staged diff. The reviewer did not repeat [Codex’s single PostgreSQL run](authentication.md#controlled-combined-results). The 13-request scenario used extractive output. The four demo cases retain free-text compatibility.
+
+**Phase 12.6A passed independent ChatGPT implementation and artifact review with no blocking defects.** Review verified SHA-256 `a227efba3162dec4a1e53ffcffe966dc30697e75920e3f56a661d0b26c30fafc`, all 49 paths and blob-index pairs, the six-file delta from Phase 12.5C, 43 unchanged sections, reverse applicability, whitespace and an empty staged diff. Codex ran the [389 offline tests](#deployment-and-verification-baseline) separately.
+
+**Phase 12.5C — [targeted diagnostic privacy](alert-persistence-foundation.md#targeted-diagnostic-privacy) passed independent ChatGPT implementation and artifact review with no blocking defects.** Review verified SHA-256 `5e6558596c5e1017ce8474b0bbe48ef514989f18ec00c4942a0539c36ccfd0a7`, all 49 paths and blob-index pairs, the ten-file delta from 12.5B, reverse applicability, tracked whitespace checks and an empty staged diff. Codex ran the [25 offline tests](#deployment-and-verification-baseline) separately. Application responses and alert publication behaviour are unchanged.
+
+**Phase 12.5B — [standalone synthetic advice review](alert-persistence-foundation.md#standalone-synthetic-advice-review) passed independent ChatGPT implementation and artifact review with no blocking defects.** Review verified the SHA-256 checksum, all 41 paths and blob-index pairs, reverse applicability, four-file delta, whitespace and empty staged diff. Codex ran the offline tests separately. Durable review, authoritative reviewer permissions and application integration remain pending. The in-memory gate keeps pending text private and releases only the exact current candidate after an authorized approval. It runs on one event loop. Human review is inactive in the application.
+
+**Phase 12.5A — [standalone turn audit metadata](agent-orchestration.md#standalone-turn-audit-metadata) passed independent ChatGPT implementation and artifact review with no blocking defects.** Review verified SHA-256 `33d914325e5276db0179f22336c276bb8c5e747ca92e0dad7947b0a413b7c84f`, all 38 paths and blob-index pairs, reverse applicability, the four-file delta, whitespace and an empty staged diff. Codex ran the [offline tests](#deployment-and-verification-baseline) separately. The projection is in memory only, with no persistence or runtime integration. Human review, durable audit recording and security accountability remain open.
+
+**Phase 12.4 closed within the standalone synthetic scope.** Existing [deterministic routing, authorization and tool argument checks](agent-orchestration.md#routing-and-invocation) constrain dispatch. Phase 12.4A validates tool-result and final-answer text integrity. Phase 12.4B extends structural checks to messages and history. Phase 12.4C lets a trusted host require a unique verbatim excerpt from current-turn evidence. This verifies textual provenance only. Application wiring and the browser demo are unchanged.
+
+**Phase 12.4C — [host-selected current-turn extractive answers](agent-orchestration.md#host-selected-answer-mode) passed independent ChatGPT implementation and artifact review with no blocking defects.** Review verified SHA-256 `988045b7d4749d95d836f669d66da7ed1c2f6c402516582f2b35b82c9ba1a696`, all 36 paths and blob-index pairs, reverse applicability, the eight-file delta, whitespace and an empty staged diff. Codex ran the [offline tests](#deployment-and-verification-baseline) separately.
+
+**Phase 12.4B — [standalone message and history text integrity](agent-orchestration.md#message-and-history-text-integrity) passed independent ChatGPT implementation and artifact review with no blocking defects.** The review verified the SHA-256 checksum (`2ecef44177c75f3bde1aa4373b1b220cb6443cc6c7147196d0ffeb3bb7377f67`), all 34 paths and blob-index pairs, reverse applicability, six-file delta, whitespace and empty staged diff. Codex ran the [offline tests](#deployment-and-verification-baseline) separately. The command grammar, authorization and checkpoint ownership remain unchanged.
+
+**Phase 12.4A — [standalone tool-result and final-answer text integrity](agent-orchestration.md#tool-result-and-final-answer-text-integrity) passed independent ChatGPT source and artifact review with no blocking defects.** Review confirmed the checksum, all 34 paths and blob pairs, reverse applicability, six-file delta and empty staged diff. Codex ran the offline tests separately. No application wiring or activation changed.
+
+**The [local synthetic security demo](authentication.md#local-synthetic-security-demo) is complete.** Independent ChatGPT review of the cumulative patch and demo source found no blocking defects. The user confirmed all four browser scenarios and server shutdown. The earlier screenshot independently confirmed the forbidden-history result only. No production route changed.
+
+**Phase 12.3C — [combined security verification](authentication.md#controlled-combined-results) passed independent ChatGPT source review with no blocking defects and passed controlled PostgreSQL verification before extraction of the shared test probe.** All 11 requests met the expected security boundaries. No application routes or application database changed.
+
+**Phase 12.3B — [external identity bindings and standalone FastAPI dependency](authentication.md#controlled-postgresql-results) passed independent ChatGPT source review with no blocking defects.** All four disposable PostgreSQL cases passed on the unchanged reviewed implementation. Migrations 005 and 006 ran only on fresh synthetic databases. Existing routes and the application database remain unchanged.
+
+**Phase 12.3A — [standalone JWT authentication and identity resolution](authentication.md) passed independent ChatGPT source review with no blocking defects.** The incoming cumulative patch matched SHA-256 `c85e505ca4d2a508b56aa283a663024a748660781febca9d09b38f4b94e331c3` and all 19 files. The approval covers the earlier synthetic boundary only.
+
+**Phase 12.2 — [standalone PostgreSQL authorization reader](authorization.md#controlled-postgresql-results) passed independent ChatGPT source review and controlled disposable verification.** Review found no blocking defects. Migration 005 ran only in fresh synthetic databases. No authentication, application migration or activation occurred.
+
+**Phase 12.1 passed independent ChatGPT source review with no blocking defects.** The handover verified patch SHA-256 `32827512650415c72168cc538e89fda960f3070409beb6ee79edf94ec16cc590`, all eight baseline and working-file hashes, reverse applicability and preservation of Phase 11 contracts. That approval covers the earlier [standalone authorization foundation](authorization.md) only.
+
+**Phase 11 closed without activation.** [PR #28](https://github.com/24ishan/sentinel-health-agent/pull/28) merged head `9fb937ab0bd27661bb75f232b45b77252d1a3636` into `main` at `fb17052562e337983bf437c63f43ce28f8ee2a13`. The verified handover records successful PR CI #23 for the head and main CI #24 for the merge push. The standalone orchestrator and Phase 10 knowledge registry remain inactive in the application runtime. Neither migration 003 nor 004 was applied to the application database.
+
+Independent ChatGPT review approved the consolidated changes for PR preparation following [controlled standalone verification](agent-orchestration.md#controlled-phase-11-results). Phase 11.3 passed independent ChatGPT source review within the standalone synthetic scope. The live cancellation and combined tests were added subsequently. Verification used synthetic data only. No application migration or chatbot activation occurred.
+
+**Phase 11.2 — [completed-turn checkpoints](agent-orchestration.md#controlled-postgresql-results) passed independent ChatGPT source review and controlled disposable PostgreSQL verification.** Review found no blocking source defects. The coordinator scenario was added after review. Migration 004 ran only on disposable databases. The existing chatbot and registry wiring are unchanged.
 
 **Phase 11.1 passed independent ChatGPT source review within the standalone synthetic scope**, according to the verified handover. The approval covers the earlier foundation only. Phase 11.2 changes the handle and executor contracts.
 
@@ -101,14 +135,83 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. After publication authorization, create one consolidated Phase 11 commit and PR targeting `main`. Verify hosted CI for the PR head and any subsequent merge push. Keep activation separate.
-2. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
+1. Review the consolidated Phase 12 patch and PR draft before staging or publication. Any repeat of the disposable scenario, durable human review or application integration requires separate approval.
+2. Before activation, resolve provider compatibility, key distribution and rotation, token replay and online revocation. Address separate authentication and authorization statement snapshots, in-flight identity, membership and patient-grant revocation, and [conversation invalidation and outstanding-turn fencing after revocation and regrant](authorization.md#read-consistency-and-revocation). Guardrails, human oversight, audit and privacy, clinical correctness, hosted CI and application activation readiness remain open.
+3. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
+
+Third-party logging, tracing, SQL parameters, application responses, historical logs, access controls, retention and disclosure policies still require review. Durable security auditing, accountability and lifecycle audit delivery remain outstanding. The enrichment worker can make structurally valid clinical advice available through alert history without a human decision. Neither the audit projection nor the standalone review gate changes these paths.
+
+## Phase 12 roadmap
+
+The project owner recovered the agreed scope from `Sentinel_Phase_10_Closure_and_Interview_Reference(1).md` and the Phase 10.3 handover. The original wording is “Authentication/RBAC, patient scope, input/tool/output guardrails, human review, audit/privacy.”
+
+| Checkpoint | Approved planning sequence |
+| --- | --- |
+| 12.1 | Trusted identity, role capabilities, patient authorization and immutable Scope construction |
+| 12.2 | Persistent identity, membership and patient-access records |
+| 12.3 | Authentication and trusted request identity resolution |
+| 12.4 | Input, tool and output guardrails |
+| 12.5 | Human review, audit and privacy |
+| 12.6 | Combined security verification and controlled activation readiness |
+
+Before application activation, require instruction and data separation, model-adapter transport limits, structured disclosure and data minimization, adversarial evaluation with a real model and explicit enforcement of an approved output policy. Semantic prompt-injection resistance, privacy, factual accuracy and clinical correctness remain unresolved. Readiness does not authorize activation.
+
+## Agreed later milestones
+
+- Plan the full controlled synthetic integrated backend demonstration after Phase 12.
+- Phase 15 includes the minimal administrator-controlled staff onboarding UI. It is excluded from Phase 14.
+
+Neither decision extends the current checkpoint or authorizes application activation.
 
 ## Long-term direction
 
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+### Phase 12 consolidated offline regression
+
+**The project owner reported 1,606 tests passed in 12.38 seconds** in the retained Python 3.11.14 environment with PG17, Kafka and MCP stdio disabled. No source changes or service startup were needed. ChatGPT independently rechecked the Phase 12.6B checksum, branch, HEAD, complete 49-path working set, whitespace and empty staged diff. Codex previously verified all 128 recorded package versions, `pip check`, repository-wide Ruff lint and formatting (149 files). These are local results. The closure changes affect documentation and verification instructions only.
+
+Codex’s earlier full run was interrupted after 444 passes in 916.81 seconds. Fresh collection placed the next case in [test_api_lifecycle.py](../tests/unit/test_api_lifecycle.py). In the bounded two-test diagnostic, the preceding test passed and finished teardown. During `test_slow_init_cancelled_and_joined_before_disposal`, asyncio logged two permission errors writing to its internal wakeup socket. The 15-second traceback showed `asyncio.run()` waiting in default executor shutdown. The 90-second limit interrupted pytest after one pass. The owner ran the same pair in the normal PyCharm terminal and both passed in 0.63 seconds before the full run above. The evidence suggests an environment-specific restriction. The exact rule is unconfirmed.
+
+### Earlier verification evidence
+
+Phase 12.6B matched the approved Phase 12.6A patch byte for byte before and after the single authorized execution, before documentation changes. **One scenario passed in 2.17 seconds on disposable PostgreSQL 17.8.** All 13 requests matched, with five agent invocations and four executor calls. The fixture verified cleanup and Docker independently confirmed destruction of the owned container. See [final results and scope limits](authentication.md#controlled-combined-results). All integration flags were disabled afterward.
+
+Phase 12.6A started from the byte-identical reviewed 49-path Phase 12.5C patch. The retained Python 3.11.14 environment matched all 128 recorded versions and passed the offline requirements check and `pip check`. With all three integration flags disabled, Codex ran the [focused offline commands](authentication.md#offline-rehearsal-and-gate). **389 tests passed in 2.61 seconds.** The 13 requests reached the agent five times and the executor four times. Unique selections succeeded. Unsupported and ambiguous selections returned no answer and a fixed test-only HTTP 502. Separate coordinator checks verified no publication attempt, unchanged prior history and lease release for stale-only and ambiguous evidence. The PG17 case skipped before fixture setup in 0.45 seconds. Ruff lint and formatting passed on six files after correcting one line wrap. No live provider, database, browser launch, hosted CI or application activation was involved.
+
+Phase 12.5C started from the byte-identical reviewed 41-path patch with SHA-256 `16288aee4b9935e7fdb44b21f4f79c2d0311e1a721e6c500b88fe09a4fb924df`. The approved extension covers three diagnostic calls in the RAG retry decorator. Codex expanded the initial 16 checks to cover both decorated callers and the legacy timeout path. All 25 focused offline checks passed in 0.83 seconds. Ruff lint and format checks passed on eight Python files. These synthetic checks used mocked dependencies and no application startup or live integration.
+
+Phase 12.5B started from the byte-identical reviewed 38-path patch with SHA-256 `2c5ee7232e2e8e8c3da14b8f76be0db9f5566f6c7436d6da53c6e5655098e5c7`. Codex ran focused review, alert generation, reader and worker checks offline with all integration flags disabled. All 136 tests passed in 1.20 seconds. Ruff lint and format checks passed on the two new Python files. The independent alert display check uses a synthetic response. These results establish no database durability, real reviewer authorization, hosted CI or application activation.
+
+Phase 12.5A started from the independently reviewed 36-path closure patch with SHA-256 `207d907e40ae8af544450a26860f73e0e81b1ccc330226133a348791c5d22939`. The reconstructed baseline matched byte for byte. Codex ran 196 focused audit, orchestration and session tests offline in 1.50 seconds, all passing. Ruff lint and formatting passed on both new Python files. An initial rejection fixture accidentally selected an exact excerpt and was corrected. The session tests use scripted transactions. No live integration or hosted CI result is claimed.
+
+Phase 12.4C started from the independently reviewed 34-path patch with SHA-256 `b55372d2a1ba38bdc3d1effdbda5fe0bfdaf22125dbe939b7477880d2d84b055`. The reconstructed baseline matched byte for byte. Codex ran focused offline orchestration, session, MCP double, authorization, reader and shared security checks with all integration flags disabled. All 302 tests passed in 2.94 seconds. Ruff lint and formatting passed on six files. That rehearsal used free-text compatibility mode. Phase 12.6A subsequently exercised extractive mode offline. No live model, integration or hosted CI result is claimed.
+
+Phase 12.4B started from the byte-identical 34-path Phase 12.4A patch with SHA-256 `26f0630c13da832b147b97db1348955923d4086118a781b10c3317655787c14d`. Codex ran the focused orchestration, session, authorization and shared synthetic security suites offline. All 191 tests passed in 2.15 seconds with integration flags disabled. Ruff lint and formatting passed on four files after correcting one line wrap. No integration, hosted CI or activation result is claimed.
+
+Phase 12.4A started from the independently reviewed demo patch with SHA-256 `08ed9dd7a56a9eafaaa8f2bc29536716683238df6f78a87c3c39aaee8874d766`. All 30 paths matched byte for byte. Focused offline checks passed 251 tests in 3.21 seconds across orchestration, sessions, MCP doubles, authorization, its reader and the shared security rehearsal. Ruff lint and format checks passed on four Python files. No integration or hosted CI result is claimed.
+
+Before demo development, the baseline matched all 27 files of verified patch `329765b23eb52f114a27044cf45b57aaaac59ded165058dd54a6f4c142699924`. The [offline demo checks](authentication.md#local-synthetic-security-demo) passed 102 tests in 1.36 seconds, including six demo checks and the 11-request rehearsal. Ruff lint and format passed on three Python files. This covers the extracted test probe with simulated sessions. The later browser exercise also used simulated sessions. The earlier PostgreSQL result below predates extraction. Phase 12.6B subsequently verified the final shared harness.
+
+Phase 12.3C controlled verification passed one scenario in 2.15 seconds on disposable PostgreSQL 17.8. The 11 requests reached the agent three times and the synthetic executor twice. A forbidden tool was rejected before dispatch. Committed binding and patient grant revocations blocked the next request. Restoring the binding allowed reuse of the same unexpired token. Container and tmpfs cleanup were confirmed. This is local synthetic evidence only.
+
+Phase 12.3C preparation started from the independently verified Phase 12.3B patch `cd04ecb1a4588f8cdedcbabc82b3998948d2cf99fe012b42d2d8e027fbac014b`. All 24 files matched. The [offline checks](authentication.md#combined-security-verification) passed 96 cases in 1.29 seconds, including the 11-request ASGI rehearsal. The gated module skipped its one case in 0.46 seconds with PG17 disabled. Ruff lint and format checks passed on three files. No database, migration, live provider or application activation was involved.
+
+Phase 12.3B controlled verification passed all four cases in 2.16 seconds on disposable PostgreSQL 17.8. The [binding results](authentication.md#controlled-postgresql-results) cover transaction rollback, constraints, revocation, visibility, reactivation, unrelated row preservation and verified container and tmpfs disposal. The earlier offline run remains separate evidence.
+
+Phase 12.3B [offline verification](authentication.md#offline-verification) passed 227 tests in 1.37 seconds (37 new binding and HTTP cases plus 190 authentication and authorization regressions). Ruff lint and formatting passed on eight Python files. All 128 installed distributions matched the fresh dependency resolution and pip check passed. The isolated ASGI app used signed synthetic tokens, the two real reader implementations and simulated SQLAlchemy sessions. These checks provide no evidence of PostgreSQL execution for migration 006, live provider compatibility, deployment or hosted CI.
+
+Phase 12.3A [offline verification](authentication.md#offline-verification) passed 190 tests in 0.99 seconds (87 authentication, 63 authorization and 40 reader cases). Ruff lint and format checks passed on four Python files. A disposable Python 3.11.14 environment resolved the pinned development requirements and passed pip check. No hosted CI or live provider testing is claimed. The incoming Phase 12.2 cumulative patch matched the independently verified SHA-256 `4ad91c7a3094a98ff3dcf2f17bd32599a25c63c8bd6d7bb4c8aa7223135ea985`.
+
+Phase 12.2 controlled verification passed all nine cases in 2.50 seconds on disposable PostgreSQL 17.8. The [reviewed patch and test evidence](authorization.md#controlled-postgresql-results) cover the unchanged implementation, migration rollback, constraints, authorization, revocation, transaction visibility and preservation of unrelated records. Container and tmpfs cleanup were verified. This is local evidence only.
+
+Phase 12.2 [focused offline verification](authorization.md#offline-verification) passed 189 tests in 1.34 seconds (40 reader, 63 authorization, 58 graph and 28 session cases). Ruff lint and formatting passed on seven files. SQLAlchemy compiled the PostgreSQL query and processed synthetic results with session doubles. This does not establish migration validity, real constraint enforcement, concurrent PostgreSQL behavior or hosted CI status.
+
+Phase 12.1 focused local verification on top of `fb17052` passed 149 tests in 1.21 seconds (63 authorization, 58 orchestration and 28 session tests). Ruff lint and formatting checks passed on four Python files. [Offline verification](authorization.md#offline-verification) used injected synthetic facts and test doubles. No hosted checks, live authentication, database or MCP execution are claimed for this change.
+
+Phase 11 hosted CI #23 and #24 covered offline quality gates. The following controlled integration results were verified locally.
 
 Phase 11 consolidated verification used a fresh Python 3.11.14 environment with mcp 2.4.0. Two real stdio tests passed in 4.12 seconds and one combined LangGraph, MCP and disposable PostgreSQL 17.8 test passed in 5.90 seconds. All five owned MCP children exited with code zero. Container and tmpfs cleanup passed. With integration flags disabled, 1,204 unit tests passed in 15.71 seconds. Dependency checks and repository-wide Ruff lint and formatting passed (124 files). This is local synthetic evidence only. The earlier six PostgreSQL cases were not repeated.
 

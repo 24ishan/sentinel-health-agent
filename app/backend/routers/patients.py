@@ -41,7 +41,9 @@ async def register_patient(payload: PatientCreate, request: Request):
         session.add(patient)
         await session.commit()
         await session.refresh(patient)
-        logger.info(f"✅ Registered new patient: {patient.id} — {patient.full_name}")
+        # Preserve the original post-refresh attribute checks without logging values.
+        _ = patient.id, patient.full_name
+        logger.info("Patient registered")
         return patient
 
 
@@ -81,7 +83,7 @@ async def update_patient(patient_id: str, payload: PatientUpdate, request: Reque
 
         await session.commit()
         await session.refresh(patient)
-        logger.info(f"✅ Updated patient: {patient_id}")
+        logger.info("Patient updated")
         return patient
 
 
@@ -117,11 +119,11 @@ async def upsert_medical_history(
             for field, value in payload.model_dump(exclude_none=True).items():
                 setattr(history, field, value)
             history.updated_at = datetime.now(timezone.utc)
-            logger.info(f"🔄 Updated medical history for patient: {patient_id}")
+            logger.info("Updating medical history")
         else:
             history = MedicalHistory(patient_id=patient_id, **payload.model_dump())
             session.add(history)
-            logger.info(f"✅ Created medical history for patient: {patient_id}")
+            logger.info("Creating medical history")
 
         await session.commit()
         await session.refresh(history)

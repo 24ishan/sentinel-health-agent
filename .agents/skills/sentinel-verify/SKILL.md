@@ -29,7 +29,8 @@ Respect explicit requests for full verification or narrower checks.
 
 ## Execution boundaries
 
-Set `SENTINEL_TEST_PG17=0` and `SENTINEL_TEST_KAFKA=0` for unit runs.
+Set `SENTINEL_TEST_PG17=0`, `SENTINEL_TEST_KAFKA=0` and
+`SENTINEL_TEST_MCP_STDIO=0` for unit runs.
 Always scope pytest explicitly. Use check-only formatting and lint commands.
 Run `git diff --check` and check staged or new files separately as applicable.
 
@@ -52,6 +53,35 @@ The [combined scenario](../../../docs/agent-orchestration.md#combined-verificati
 requires explicit authorization for both stdio and disposable PG17. Scope it
 to its own module and verify child, container and tmpfs cleanup. Disable all
 three integration flags before the full offline regression.
+
+For standalone authorization changes, use the [offline reader checks](../../../docs/authorization.md#offline-verification).
+The [migration 005 suite](../../../docs/authorization.md#disposable-postgresql-verification)
+requires independent review and separate authorization. Use only the owned PG17
+fixture's fresh synthetic databases and verify container and tmpfs cleanup.
+
+For standalone authentication, use the [Phase 12 environment and offline checks](../../../docs/authentication.md#offline-verification).
+Verify the interpreter and pinned dependencies before reuse. Use ephemeral keys,
+synthetic tokens, simulated sessions and the isolated ASGI application only.
+Never supply real credentials or start the application.
+The [binding suite](../../../docs/authentication.md#disposable-postgresql-verification)
+requires independent review and separate authorization. Scope pytest to that
+module, use migrations 005 and 006 only in the owned fixture's fresh synthetic
+databases and verify container and tmpfs cleanup.
+
+For [combined security verification](../../../docs/authentication.md#combined-security-verification),
+disable all three integration flags. Rehearse the 13-request schedule with
+simulated sessions and host-selected extractive output. Check unique success,
+unsupported and ambiguous rejection, separate checkpoint tests and unchanged
+demo behaviour. Check the disabled PG17 gate separately with `--setup-show`.
+Expect one skip before fixture setup. Only after independent review and
+explicit authorization, run the isolated security module with PG17 enabled
+and Kafka and MCP disabled. Verify fixture ownership and cleanup as above.
+Report only case labels, HTTP statuses and dispatch counts from requests.
+
+For the [local synthetic security demo](../../../docs/authentication.md#local-synthetic-security-demo),
+use in-process ASGI checks with all integration flags disabled. Keep the launcher
+mocked during tests. A browser launch requires independent review and separate
+authorization. Use only the fixed loopback command and stop it with Ctrl+C.
 
 ## Report evidence
 

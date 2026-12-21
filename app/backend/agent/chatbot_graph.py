@@ -139,9 +139,9 @@ class ChatbotGraphBuilder:
             conversation = [system_msg] + list(conversation)
 
         response = self._llm.invoke(conversation)
-        logger.debug(
-            f"LLM response for patient {patient_id}: {str(response.content)[:100]}..."
-        )
+        # Malformed responses must still fail here, even with debug disabled.
+        str(response.content)
+        logger.debug("Chat model response received")
         return {"messages": [response]}
 
     def _route_after_llm(self, state: AgentState) -> str:
@@ -153,7 +153,7 @@ class ChatbotGraphBuilder:
         tool_calls = getattr(last_message, "tool_calls", [])
         if tool_calls:
             tool_names = [tc["name"] for tc in tool_calls]
-            logger.info(f"🔧 Tools called: {tool_names}")
+            logger.info("Chat model proposed tool calls: %d", len(tool_names))
             return "tool_executor"
         return END
 
@@ -184,5 +184,5 @@ class ChatbotGraphBuilder:
 
         memory = MemorySaver()
         compiled = graph.compile(checkpointer=memory)
-        logger.info(f"✅ Chatbot LangGraph compiled — model: {self._LLM_MODEL}")
+        logger.info("Chatbot graph compiled")
         return compiled

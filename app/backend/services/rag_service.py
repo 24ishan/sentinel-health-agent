@@ -149,10 +149,7 @@ class MedicalRAG:
             raise ValueError(f"heart_rate must be positive, got {heart_rate}")
 
         if heart_rate < MIN_VALID_HEART_RATE or heart_rate > MAX_VALID_HEART_RATE:
-            logger.warning(
-                f"Heart rate {heart_rate} BPM outside normal range "
-                f"({MIN_VALID_HEART_RATE}-{MAX_VALID_HEART_RATE})"
-            )
+            logger.warning("Heart rate outside configured range")
 
     async def get_clinical_advice(self, heart_rate: int) -> str:
         """
@@ -177,7 +174,7 @@ class MedicalRAG:
             docs = await self.retrieve_guidelines(heart_rate)
 
             if not docs:
-                logger.warning(f"No documents found for HR {heart_rate} BPM")
+                logger.warning("No guideline documents found")
                 return "No clinical guidelines found for this heart rate."
 
             # Prepare context
@@ -198,17 +195,14 @@ class MedicalRAG:
             )
             response = await self._call_ollama_llm(full_prompt)
 
-            logger.info(f"✅ Retrieved clinical advice for HR {heart_rate} BPM")
+            logger.info("Clinical advice retrieved")
             return response
 
-        except ValueError as e:
-            logger.error(f"Input validation error: {e}")
+        except ValueError:
+            logger.error("Clinical advice validation failed")
             raise
-        except Exception as e:
-            logger.error(
-                f"Failed to get clinical advice for HR {heart_rate}: {e}",
-                exc_info=True,
-            )
+        except Exception:
+            logger.error("Clinical advice retrieval failed")
             raise
 
     async def health_check(self) -> dict:
