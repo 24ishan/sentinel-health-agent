@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Sentinel Health · Local execution report</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#f3f6f7; color:#183442; font:16px/1.5 system-ui,sans-serif }
+header { background:#102f40; color:white }
+.wrap { width:min(1080px,92%); margin:auto }
+.bar, .line, summary { display:flex; align-items:center; gap:12px }
+.bar { padding:18px 0; font-weight:650 }
+.bar small { margin-left:auto; color:#aee8de; letter-spacing:1.6px }
+.line { justify-content:space-between; flex-wrap:wrap }
+h1 { font-size:clamp(26px,4vw,38px); letter-spacing:-1px; margin:0 }
+h2 { font-size:19px; margin:0 }
+p { color:#45616d; margin:6px 0 }
+main { padding:34px 0 60px }
+button { border:0; border-radius:9px; background:#026b62; color:white; font:inherit; font-weight:600; padding:12px 20px; cursor:pointer }
+button:hover { background:#06493f }
+button:disabled { opacity:.5; cursor:default }
+button.secondary { background:transparent; color:#06685e; padding:6px; font-size:14px }
+:focus-visible { outline:3px solid #3886e4; outline-offset:3px }
+.grid { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:28px; align-items:start }
+aside, #notice, details { border:1px solid #d4e1e4; border-radius:12px; background:white }
+aside { padding:21px; font-size:14px }
+h3 { margin:17px 0 4px; font-size:14px }
+#notice { padding:16px 20px; margin:24px 0; border-left:5px solid #7796a5 }
+#notice[data-tone=complete] { border-left-color:#00836d }
+#notice[data-tone=error] { border-left-color:#bc412c; background:#fff5ef }
+#notice p { font-size:14px; margin-bottom:0 }
+ol { padding:0; margin:15px 0; list-style:none }
+li { position:relative; padding:0 0 10px 44px }
+li:not(:last-child):before { content:""; position:absolute; left:15px; top:30px; bottom:-20px; border-left:2px solid #cadade }
+.number { position:absolute; left:0; top:14px; background:#183f54; color:white; border-radius:50%; width:32px; text-align:center; font:600 13px/32px monospace }
+summary { padding:15px; cursor:pointer; list-style:none; font-weight:600 }
+summary::-webkit-details-marker { display:none }
+summary:after { content:"+"; margin-left:2px }
+details[open] summary:after { content:"−" }
+.badge { background:#e0f6ed; color:#08604d; margin-left:auto; font-size:12px; border-radius:6px; padding:5px 8px; text-align:center }
+.blocked { background:#e9edff; color:#344a97 }
+.body { padding:0 16px 15px; font-size:14px }
+dl { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0 0 }
+dl div { background:#f1f5f7; padding:6px 10px; border-radius:6px }
+dt { color:#47606e; font-size:12px }
+dd { margin:0; font-weight:650; overflow-wrap:anywhere }
+#empty { padding:36px 20px; text-align:center; border:2px dashed #bfd1d7; border-radius:12px }
+@media(max-width:780px) { .grid { grid-template-columns:1fr } summary { flex-wrap:wrap; gap:6px } .badge { margin-left:0 } summary:after { margin-left:auto } }
+</style>
+</head>
+<body>
+<header><div class="wrap bar">
+<svg width="36" height="30" aria-hidden="true" viewBox="0 0 36 30"><path d="M1 16h8l5-12 7 22 5-10h9" fill="none" stroke="#6fe2cb" stroke-width="3" stroke-linejoin="round"/></svg>
+Sentinel Health <small>LOCAL REPORT</small>
+</div></header>
+<main class="wrap">
+<div class="line">
+<div><h1>Backend execution report</h1><p>Open a synthetic JSON report. The file stays on this device.</p></div>
+<input id="file" type="file" accept=".json,application/json" hidden>
+<button id="choose">Open report</button>
+</div>
+<div id="notice" role="status" aria-live="polite"><strong>Waiting for a report</strong><p>Choose an offline or controlled report. Opening it does not run the backend.</p></div>
+<div class="grid">
+<section>
+<div class="line"><h2>Execution timeline</h2><button class="secondary" id="expand" disabled>Expand all</button></div>
+<ol id="timeline"></ol>
+<p id="empty">Stage results will appear here.</p>
+</section>
+<aside>
+<h2>Reading this run</h2>
+<h3>Resources</h3>
+<p id="resources">Select a report to see which resources were used.</p>
+<h3>Shared boundaries</h3>
+<p>In-process HTTP requests, signed credentials, patient scope, bounded agent, evidence checks, audit projection and private review gate. Model and reviewer decisions are scripted.</p>
+<h3>Security checks</h3>
+<p>Expected blocks include HTTP 401, 403 and the demo’s 502 output rejections. Expand a stage to see its purpose and recorded counts.</p>
+<h3>Evidence limits</h3>
+<p>No live model or durable advice publication. This viewer checks file structure and consistency. It cannot authenticate the file’s origin.</p>
+</aside>
+</div>
+</main>
+<script>
+"use strict";
+// Each mode uses a closed vocabulary and a deterministic schedule. These constraints
+// validate input only. Never render a row or a counter from the expected schedule.
+const denied = {result:"denied"}, matched = {result:"matched"};
+const request = (http, profile_calls=0, alert_reads=0) =>
+  ({http, grant_checks:http === 401 ? 0 : 1, profile_calls, alert_reads});
+function turn(status, http, profiles, alerts) {
+  const completed = profiles + alerts;
+  const rejected = status === "denied" ? 1 : 0;
+  return {...request(http, profiles, alerts), status, models:completed ? 2 : 1,
+    steps:completed ? 3 : 1, requested:completed + rejected, attempted:completed,
+    completed, failed:0, rejected};
+}
+const schedule = [
+  ["event_validation", "Ingestion · Validate events", "The host validated synthetic readings and compared replayed events in memory. No offsets or database commits were recorded.", {alerts:1, ignored:1, duplicates:1, invalid:1}],
+  ["evidence_selection", "Knowledge · Verify evidence", "A scripted selector used the search fixture. The registry checked that the selected excerpt occurred exactly once in its source.", {result:"verified"}],
+  ["private_candidate", "Review · Hold private advice", "The gate bound the generated candidate to the alert and kept it private pending a decision.", {state:"PENDING"}],
+  ["pending_read", "Block premature access", "The ordinary reader could not obtain advice before release.", denied],
+  ["invalid_signature", "Authentication · Invalid signature", "Token verification stopped the request before a patient grant lookup.", request(401)],
+  ["wrong_patient", "Authorization · Wrong patient", "The requested patient did not match the trusted grant. The request stopped before the agent.", request(403)],
+  ["summary", "Agent · Authorized summary", "The agent called the in-process MCP profile tool and the separate scoped alert reader. The answer matched one unique excerpt of current evidence.", turn("success",200,1,1)],
+  ["checkpoint_reload", "Reload conversation", "A fresh coordinator read the completed turn from the simulated transaction store.", {generation:1}],
+  ["forbidden", "Tool guard · Forbidden history", "The model proposed a history tool outside the authorized scope. The agent rejected it before dispatch.", turn("denied",403,0,0)],
+  ["unsupported", "Output guard · Unsupported text", "The selection contained text absent from the observation. No answer was returned.", turn("invalid_model_output",502,0,1)],
+  ["ambiguous", "Output guard · Ambiguous excerpt", "The selected text occurred more than once. The agent withheld the answer.", turn("invalid_model_output",502,0,1)],
+  ["checkpoint_preserved", "Protect the saved turn", "Rejected turns made no publication attempt. The previous checkpoint was unchanged and leases were released.", {generation:1}],
+  ["unauthorized_approval", "Review · Separate authority", "The agent’s patient access did not authorize approval.", denied],
+  ["review_inspection", "Inspect the candidate", "The separately authenticated synthetic reviewer saw the exact submitted content.", matched],
+  ["approval", "Release approved advice", "The scripted reviewer approved the candidate in memory. This did not update the alert record.", {state:"RELEASED"}],
+  ["duplicate_approval", "Prevent duplicate approval", "The gate blocked a second decision on the released candidate.", denied],
+  ["released_read", "Check the released content", "A fresh access check allowed the reader to receive the exact inspected content.", matched],
+  ["revoked_grant", "Authorization · Revoked grant", "The next request stopped before the agent after the simulated grant was withdrawn.", request(403)],
+  ["revoked_read", "Block access after revocation", "The reader could no longer retrieve the released candidate.", denied]
+];
+
+const controlledDescriptions = {
+  evidence_selection: "The pgvector search used a deterministic synthetic vector. The host matched the selected text and its publication, source, revision, index and chunk metadata before generation.",
+  summary: "The agent obtained a fictional profile over MCP stdio and read the persisted alert separately through a scoped PostgreSQL query. The answer matched one unique current excerpt.",
+  checkpoint_reload: "A fresh coordinator reloaded the saved conversation from PostgreSQL.",
+  revoked_grant: "After the PostgreSQL grant was disabled the next request stopped before the agent."
+};
+const controlledSchedule = [
+  ["kafka_persistence", "Ingestion · Kafka and PostgreSQL", "The host checked each commit. A normal record created no alert, an abnormal record created one, its replay left it unchanged and malformed JSON produced a durable rejection.", {records:4, committed_offset:4, alerts:1, rejections:1}],
+  ...schedule.slice(1).map(([key,title,description,fields]) =>
+    [key,title,controlledDescriptions[key] ?? description,fields]),
+  ["resource_checks", "Check infrastructure usage", "Counts cover the full run, including access checks outside HTTP requests. The alert remained unchanged with advice absent after the independent review.", {published:2, retrieved:1, mcp_children:1, alert_reads:3, grant_checks:11}],
+  ["cleanup", "Verify disposal", "The fixture checks confirmed MCP child exit and removal of both owned containers and their temporary storage.", {result:"verified"}]
+];
+const stagesFor = mode => mode === "controlled" ? controlledSchedule : schedule;
+
+function check(ok) {
+  if (!ok) throw new Error("Invalid report");
+}
+function parseReport(text) {
+  // The producer uses plain ASCII labels and unsigned integer literals only.
+  // Count keys before JSON.parse can silently collapse duplicate properties.
+  check(text.length <= 65536 && !text.includes("\\"));
+  const literals = text.replace(/"[a-z0-9_]+"|true|false|\b[0-9]+\b/gi, "");
+  check(!/[^{}\[\],:\s]/.test(literals));
+  const keys = (literals.match(/:/g) || []).length;
+  const data = JSON.parse(text);
+  check((data.mode === "offline" || data.mode === "controlled") && typeof data.complete === "boolean" &&
+        Array.isArray(data.stages) && Object.keys(data).length === 3);
+  const rows = data.stages;
+  const expectedStages = stagesFor(data.mode);
+  check(data.mode !== "controlled" || data.complete);
+  check(rows.length <= expectedStages.length && (!data.complete || rows.length === expectedStages.length));
+  let fields = 3;
+  rows.forEach((row, i) => {
+    const [stage,,, expected] = expectedStages[i];
+    const entries = Object.entries(expected);
+    fields += 1 + entries.length;
+    check(row.stage === stage && Object.keys(row).length === entries.length + 1);
+    check(entries.every(([key,value]) => row[key] === value));
+  });
+  check(keys === fields);
+  return data;
+}
+const byId = id => document.getElementById(id);
+function element(tag, text, cls) {
+  const item = document.createElement(tag);
+  item.textContent = text;
+  if (cls) item.className = cls;
+  return item;
+}
+function reset(title, description, tone="") {
+  byId("notice").replaceChildren(element("strong",title), element("p",description));
+  byId("notice").dataset.tone = tone;
+  byId("timeline").replaceChildren();
+  byId("resources").textContent = "Select a report to see which resources were used.";
+  byId("empty").hidden = true;
+  byId("expand").disabled = true;
+  byId("expand").textContent = "Expand all";
+}
+function stageItem(row, index, expectedStages) {
+  const [,title, explanation] = expectedStages[index];
+  const blocked = row.result === "denied" || row.http >= 400;
+  const label = row.http ? "HTTP " + row.http : row.state || row.result || "Checked";
+  const item = element("li","");
+  const details = element("details","");
+  const summary = element("summary","");
+  summary.append(element("span",title), element("span",
+    blocked ? label + " · Expected block" : label, blocked ? "badge blocked" : "badge"));
+  const body = element("div","","body");
+  body.append(element("p",explanation));
+  if (row.status) body.append(element("h3","Turn audit · In memory"));
+  const metrics = element("dl","");
+  for (const [key, value] of Object.entries(row)) {
+    if (key === "stage") continue;
+    const cell = element("div","");
+    cell.append(element("dt", key.replaceAll("_"," ")), element("dd",String(value)));
+    metrics.append(cell);
+  }
+  body.append(metrics);
+  details.append(summary,body);
+  item.append(element("span", String(index+1).padStart(2,"0"),"number"),details);
+  return item;
+}
+function render(data) {
+  const rows = data.stages;
+  const expectedStages = stagesFor(data.mode);
+  const remaining = expectedStages.length - rows.length;
+  reset(data.complete ? "Complete " + data.mode + " run" : "Incomplete run · Cause unavailable",
+    rows.length + " recorded stages · " + remaining + " unverified · " +
+    rows.filter(r => r.http).length + " HTTP requests · " +
+    rows.filter(r => r.status).length + " audited turns",
+    data.complete ? "complete" : "error");
+  byId("resources").textContent = data.mode === "controlled" ?
+    "Disposable Kafka, PostgreSQL with pgvector and a local MCP stdio child. Identity bindings, grants and checkpoints used PostgreSQL. Synthetic embeddings and in-memory review." :
+    "Offline mode simulates replay tracking, knowledge search, identity and grant records, conversation transactions and MCP transport in memory.";
+  byId("timeline").append(...rows.map((row,i) => stageItem(row,i,expectedStages)));
+  byId("empty").hidden = rows.length > 0;
+  byId("empty").textContent = "No stage results were recorded.";
+  byId("expand").disabled = !rows.length;
+}
+let selection = 0;
+async function loadFile(file) {
+  const current = ++selection;
+  reset("Reading report…","Please wait.");
+  try {
+    check(file.size > 0 && file.size <= 65536);
+    const text = await file.text();
+    if (current === selection) render(parseReport(text));
+  } catch {
+    if (current === selection) reset("Invalid or unreadable report",
+      "Unexpected data or format. Choose an valid local JSON report up to 64 KiB.", "error");
+  }
+}
+byId("choose").onclick = () => byId("file").click();
+byId("file").onchange = event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (file) loadFile(file);
+};
+function syncExpand() {
+  byId("expand").textContent = document.querySelector("details:not([open])") ?
+    "Expand all" : "Collapse all";
+}
+byId("timeline").addEventListener("toggle", syncExpand, true);
+byId("expand").onclick = () => {
+  const items = [...document.querySelectorAll("details")];
+  const expand = items.some(d => !d.open);
+  items.forEach(d => d.open = expand);
+  syncExpand();
+};
+</script>
+</body>
+</html>

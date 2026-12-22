@@ -29,7 +29,7 @@ Respect explicit requests for full verification or narrower checks.
 
 ## Execution boundaries
 
-Set `SENTINEL_TEST_PG17=0`, `SENTINEL_TEST_KAFKA=0` and
+Set `SENTINEL_TEST_INTEGRATED_DEMO=0`, `SENTINEL_TEST_PG17=0`, `SENTINEL_TEST_KAFKA=0` and
 `SENTINEL_TEST_MCP_STDIO=0` for unit runs.
 Always scope pytest explicitly. Use check-only formatting and lint commands.
 Run `git diff --check` and check staged or new files separately as applicable.
@@ -82,6 +82,15 @@ For the [local synthetic security demo](../../../docs/authentication.md#local-sy
 use in-process ASGI checks with all integration flags disabled. Keep the launcher
 mocked during tests. A browser launch requires independent review and separate
 authorization. Use only the fixed loopback command and stop it with Ctrl+C.
+
+For the [integrated demo](../../../docs/integrated-backend-demo.md#focused-offline-verification),
+keep all four flags disabled. Check the offline host, adapter doubles, viewer
+and one pre-setup skip with `--setup-show`. Never present parser fixtures as
+observed infrastructure results. Only after independent isolation review and
+separate explicit authorization use the [bounded single-test command](../../../docs/integrated-backend-demo.md#proposed-controlled-execution).
+Require both local images, a local Docker socket and the existing owned fixtures.
+Verify child, container and tmpfs cleanup and a fresh controlled report. Stop
+on failure without automatic retry. Keep the dedicated gate off for other suites.
 
 ## Report evidence
 

@@ -9,6 +9,7 @@ An AI-powered, real-time clinical alert monitoring system. Consumes patient vita
 ## Developer guide
 
 - [Project state and immediate roadmap](docs/PROJECT_STATE.md)
+- [Integrated backend demonstration and local report viewer](docs/integrated-backend-demo.md#local-report-viewer)
 - [Engineering instructions](AGENTS.md)
 - [Alert persistence, migrations and delivery guarantees](docs/alert-persistence-foundation.md)
 - [Regression commands and opt-in integration tests](docs/alert-persistence-foundation.md#phase-91c-verification)
@@ -46,7 +47,7 @@ python -m pip install -r requirements-dev.txt
 python -m pip check
 ruff check .
 ruff format --check .
-SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 python -m pytest -q tests/unit --tb=short -ra
+SENTINEL_TEST_INTEGRATED_DEMO=0 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 python -m pytest -q tests/unit --tb=short -ra
 ```
 
 ## 🏗️ Architecture

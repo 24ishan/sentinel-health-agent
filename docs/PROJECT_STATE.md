@@ -4,6 +4,12 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
+**The [integrated backend demonstration](integrated-backend-demo.md#controlled-result) is complete within its controlled synthetic scope.** The project owner ran the approved scenario once. Closure review, Git publication and hosted CI for this branch remain pending. The application and its advice publication path are unchanged.
+
+**[Part B1, local report viewer](integrated-backend-demo.md#local-report-viewer) passed independent ChatGPT review.** Review confirmed SHA-256 `6c215c4bc35061ae601ac2ebe9b617991995ef1e08c0eeb83446ae97e77a4894`, all seven blob-index pairs, reverse applicability, unchanged Part A Python files, the viewer and a fresh 19-stage report. The local viewer cannot start a scenario or contact the application.
+
+**[Integrated backend demonstration, Part A](integrated-backend-demo.md) passed independent ChatGPT implementation and artifact review with no blocking defects.** The offline host links a synthetic alert to an authorized conversation and a separate private review decision. Broker delivery, persistent storage and live MCP transport remain outside this rehearsal.
+
 **Phase 12 is complete within the standalone synthetic scope.** [PR #29](https://github.com/24ishan/sentinel-health-agent/pull/29) merged head `63d28f554dcae3cfb1d9e03dd237d11c94f89571` into `main` at `9375fa020f2d223692da7ff0c0585de794e332d8`. Both [hosted CI runs](#phase-12-hosted-verification) passed. Application activation remains pending. The [security boundaries](../README.md#standalone-security-boundaries) are separate from the live API and enrichment worker. The application changes reduce sensitive diagnostic logging. They leave response and advice publication contracts unchanged.
 
 **Phase 12.6B passed independent ChatGPT artifact and evidence review with no blocking defects.** Review verified SHA-256 `53d555fcd1f185fadc191a410f9f9c82976e58a0ee7ef78a29278ed5ccc48f2e`, all 49 paths and blob-index pairs, two documentation-only changes, 47 unchanged sections, reverse applicability, whitespace and an empty staged diff. The reviewer did not repeat [Codex’s single PostgreSQL run](authentication.md#controlled-combined-results). The 13-request scenario used extractive output. The four demo cases retain free-text compatibility.
@@ -135,7 +141,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Require separate approval before repeating the disposable security scenario, implementing durable human review or integrating the standalone controls into the application.
+1. Review the cumulative demonstration checkpoint before publication. Require separate approval before repeating either disposable scenario, implementing durable human review or integrating the standalone controls into the application.
 2. Before activation, resolve provider compatibility, key distribution and rotation, token replay and online revocation. Address separate authentication and authorization statement snapshots, in-flight identity, membership and patient-grant revocation, and [conversation invalidation and outstanding-turn fencing after revocation and regrant](authorization.md#read-consistency-and-revocation). Guardrails, human oversight, audit and privacy, clinical correctness and application activation readiness remain open.
 3. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
@@ -158,16 +164,37 @@ Before application activation, require instruction and data separation, model-ad
 
 ## Agreed later milestones
 
-- Plan the full controlled synthetic integrated backend demonstration after Phase 12.
 - Phase 15 includes the minimal administrator-controlled staff onboarding UI. It is excluded from Phase 14.
 
-Neither decision extends the current checkpoint or authorizes application activation.
+This milestone does not authorize application activation.
 
 ## Long-term direction
 
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+### Integrated backend demonstration, Part B2
+
+**Implementation.** On base `029dd12`, the test-only host shares the offline security and review schedule with a four-gate scenario using disposable Kafka, PostgreSQL, pgvector and synthetic MCP stdio. The viewer accepts both report modes.
+
+**Independent approval.** ChatGPT inspected the B2 implementation and verified all 11 paths and patch SHA-256 `620c5df5286811918a0866c6c792524dabdb20a4403e2108a2860f6b02a59e2c`. The owner separately authorized controlled execution after isolation preflight.
+
+**Offline verification.** Codex ran the [focused offline checks](integrated-backend-demo.md#focused-offline-verification) with all four gates disabled. **448 unit tests passed in 4.33 seconds** including 14 controlled adapter and reporting checks. After moving tracing suppression into the runner’s async context, 22 focused tests passed in 2.06 seconds and the dedicated integration case skipped before setup in 1.27 seconds. Ruff lint and format checks passed on four Python files. A fresh offline result matched B1 exactly. Six Node viewer checks passed using the approved offline file and in-memory parser cases.
+
+**Controlled execution.** The project owner ran the authorized scenario exactly once. **1 passed in 8.30 seconds.** ChatGPT independently inspected all 21 stages of the [actual report](integrated-backend-demo.md#controlled-result). Codex subsequently validated the same file with the viewer parser without rerunning the scenario.
+
+**Cleanup.** The report recorded successful teardown, including owned container and tmpfs removal and MCP child termination. The owner independently confirmed both Docker ownership-label queries returned no containers.
+
+**Local closure checks.** With all four flags disabled, Codex ran the repository-wide checks in the retained Python 3.11.14 environment. Dependency consistency, Ruff 0.15.4 lint and formatting of 154 files passed. **1,628 unit tests passed in 21.67 seconds** in the host environment. This reused the installed dependencies. Clean installation and hosted CI on the proposed revision remain unverified.
+
+### Integrated backend demonstration, Part B1
+
+Codex generated a fresh complete offline report identical to the approved Part A example. Five local viewer checks passed, including incomplete prefixes, invalid data and overlapping file reads. A separate headless Chrome smoke check used a temporary instrumented copy to exercise local selection, rendering 19 stages and expanding individual and all stages. No web server or live integrations were involved.
+
+### Integrated backend demonstration, Part A
+
+At base `029dd12`, Codex ran the [focused offline checks](integrated-backend-demo.md#focused-offline-verification) with all integration flags disabled. **259 tests passed in 3.25 seconds**, including eight new demonstration tests. Ruff lint and formatting passed on both Python files. A separate offline execution returned a complete 19-stage report with seven ASGI requests, four coordinated turns, one in-process MCP profile call and three separate alert reads. This establishes no new hosted CI, infrastructure, clinical safety or activation evidence.
 
 ### Phase 12 hosted verification
 
