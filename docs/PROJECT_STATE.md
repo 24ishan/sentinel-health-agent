@@ -4,7 +4,7 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**The [integrated backend demonstration](integrated-backend-demo.md#controlled-result) is complete within its controlled synthetic scope.** The project owner ran the approved scenario once. Closure review, Git publication and hosted CI for this branch remain pending. The application and its advice publication path are unchanged.
+**The [integrated backend demonstration](integrated-backend-demo.md#controlled-result) is complete within its controlled synthetic scope.** The project owner ran the approved scenario once. [PR #30](https://github.com/24ishan/sentinel-health-agent/pull/30) merged head `bd195cbb0b3e08df0b12b6c1f3bb53443f1fee15` into `main` at `a8bdceaae69724efa7a9c485713e411cc12ddf0d`. Both [hosted CI runs](#integrated-demonstration-hosted-verification) passed. The application and its advice publication path are unchanged.
 
 **[Part B1, local report viewer](integrated-backend-demo.md#local-report-viewer) passed independent ChatGPT review.** Review confirmed SHA-256 `6c215c4bc35061ae601ac2ebe9b617991995ef1e08c0eeb83446ae97e77a4894`, all seven blob-index pairs, reverse applicability, unchanged Part A Python files, the viewer and a fresh 19-stage report. The local viewer cannot start a scenario or contact the application.
 
@@ -141,7 +141,7 @@ FastAPI serves database routes with optional AI and starts no consumer. Standalo
 
 ## Immediate roadmap
 
-1. Review the cumulative demonstration checkpoint before publication. Require separate approval before repeating either disposable scenario, implementing durable human review or integrating the standalone controls into the application.
+1. Require separate approval before repeating the controlled demonstration or the disposable security scenario, implementing durable human review or integrating the standalone controls into the application.
 2. Before activation, resolve provider compatibility, key distribution and rotation, token replay and online revocation. Address separate authentication and authorization statement snapshots, in-flight identity, membership and patient-grant revocation, and [conversation invalidation and outstanding-turn fencing after revocation and regrant](authorization.md#read-consistency-and-revocation). Guardrails, human oversight, audit and privacy, clinical correctness and application activation readiness remain open.
 3. Review [operational follow-up](alert-persistence-foundation.md#operational-follow-up) and outstanding evidence limits before any wider rollout. A restart requires [writer and queue isolation](alert-persistence-foundation.md#writer-and-queue-isolation) and verification of saved positions.
 
@@ -174,6 +174,17 @@ Phase 16 remains the planned milestone for the initial completed portfolio relea
 
 ## Deployment and verification baseline
 
+### Integrated demonstration hosted verification
+
+The **Ruff** and **Unit tests** jobs passed in both GitHub Actions runs.
+
+| Event | Revision | Successful run |
+| --- | --- | --- |
+| PR #30 | `bd195cb` | [PR CI #28](https://github.com/24ishan/sentinel-health-agent/actions/runs/50977963389) |
+| Push to `main` | `a8bdcea` | [Main CI #29](https://github.com/24ishan/sentinel-health-agent/actions/runs/50978235220) |
+
+The [CI workflow](../.github/workflows/ci.yml) covers offline checks. The owner’s [controlled run and cleanup](#integrated-backend-demonstration-part-b2) were separate. The merge did not activate application controls or change clinical advice publication.
+
 ### Integrated backend demonstration, Part B2
 
 **Implementation.** On base `029dd12`, the test-only host shares the offline security and review schedule with a four-gate scenario using disposable Kafka, PostgreSQL, pgvector and synthetic MCP stdio. The viewer accepts both report modes.
@@ -186,7 +197,7 @@ Phase 16 remains the planned milestone for the initial completed portfolio relea
 
 **Cleanup.** The report recorded successful teardown, including owned container and tmpfs removal and MCP child termination. The owner independently confirmed both Docker ownership-label queries returned no containers.
 
-**Local closure checks.** With all four flags disabled, Codex ran the repository-wide checks in the retained Python 3.11.14 environment. Dependency consistency, Ruff 0.15.4 lint and formatting of 154 files passed. **1,628 unit tests passed in 21.67 seconds** in the host environment. This reused the installed dependencies. Clean installation and hosted CI on the proposed revision remain unverified.
+**Local closure checks.** With all four flags disabled, Codex ran the repository-wide checks in the retained Python 3.11.14 environment. Dependency consistency, Ruff 0.15.4 lint and formatting of 154 files passed. **1,628 unit tests passed in 21.67 seconds** in the host environment. The local run reused installed dependencies.
 
 ### Integrated backend demonstration, Part B1
 
