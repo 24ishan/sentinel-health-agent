@@ -4,6 +4,36 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
+**Phase 14 is ready for the owner to publish a pull request.** Phase 14.4
+passed independent ChatGPT final source and artifact review with no blocking
+defects. The approved nine-file patch against `8320aeb`, before this
+documentation update, has SHA-256
+`d8b3be6f6d92a1feecfcc506af6c6b48beec8342c131fe631b546463e4412654`.
+
+Comparisons now require
+closed runs and a terminal result for every case. The [compatibility review](knowledge-registry.md#observability-compatibility-review)
+recommends retaining local evaluation and deferring external tooling.
+The [full offline regression](#phase-144-final-offline-verification) passed.
+No Phase 14 merge, hosted verification or application activation is recorded.
+
+**Phase 14.3 passed independent ChatGPT artifact and scripted demonstration
+review.** The approved nine-file patch against `8320aeb` has SHA-256
+`ed52b30e0dcc28c7cf30c7757e2bf87f55efeb3ec2408678db39878fdba6071e`.
+The [composed demonstration](knowledge-registry.md#scripted-composed-evaluation)
+compares two scripted runs over the 18 frozen questions. The [local results](#phase-143-local-verification)
+exercise failure attribution and regression reporting without measuring a live model.
+
+**Phase 14.2 passed independent ChatGPT source and artifact review.** The
+[local trace](knowledge-registry.md#local-evaluation-tracing) collects bounded
+stage metadata in memory. The approved six-file patch against `8320aeb` has SHA-256
+`8e5f8f19e8d53e12a650ba3b3f6d4943d4c01a4a182fc6193b1ecb9ae8be0868`.
+
+**Phase 14.1 passed independent ChatGPT source and artifact review.** The
+[evaluation contract](knowledge-registry.md#evaluation-contracts-and-datasets)
+reuses the frozen Phase 10 cases and separates retrieval-only and fixed-context
+baselines. The reviewed four-file patch against `8320aeb` has SHA-256
+`0e487650e93bf0e0a235e8610d5e09047faa09adff09bdb02758dd7f2a6a93e7`.
+
 **Phase 13 is complete and merged.** [PR #31](https://github.com/24ishan/sentinel-health-agent/pull/31)
 merged the [model gateway](model-gateway.md) and standalone [public FAQ cache](public-cache.md)
 from `feat/model-gateway` at `1c06ebf5d0dcb54f5debe2d5901bb95da12f48c4`
@@ -187,6 +217,69 @@ This milestone does not authorize application activation.
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+### Phase 14.4 final offline verification
+
+On the cumulative local changes based on `8320aeb`, **1,965 unit tests passed
+in 21.01 seconds** with zero failures or skips. The initial sandboxed attempt
+was interrupted after 444 passes in 81.87 seconds while waiting in the event
+loop. A separate 20 ms thread wake-up check took 601 ms against a 600 ms
+timeout. The same offline command completed outside that sandbox. The 15
+focused composed tests also passed in 0.77 seconds. Repository-wide Ruff
+0.15.4 lint passed and all 181 files passed formatting checks.
+
+The retained Python 3.11.14 environment passed dependency consistency checks.
+All eight integration, cache and evaluation gates were disabled. The full
+suite used these process-local settings from the repository root.
+
+```sh
+env -u OLLAMA_API_KEY -u OLLAMA_HOST -u SENTINEL_PROBE_ENDPOINT \
+  -u LANGSMITH_API_KEY -u LANGCHAIN_API_KEY -u LANGSMITH_ENDPOINT -u LANGCHAIN_ENDPOINT \
+  LANGSMITH_TRACING_V2=false LANGFUSE_TRACING_ENABLED=false RAGAS_DO_NOT_TRACK=true DO_NOT_TRACK=1 \
+  STREAMLIT_BROWSER_GATHER_USAGE_STATS=false PYTHON_DOTENV_DISABLED=1 LANGSMITH_TRACING=false \
+  LANGCHAIN_TRACING=false LANGCHAIN_TRACING_V2=false OTEL_SDK_DISABLED=true \
+  SENTINEL_TEST_INTEGRATED_DEMO=0 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 \
+  SENTINEL_TEST_CACHE_PG=0 SENTINEL_TEST_CACHE_MODELS=0 SENTINEL_RETRIEVAL_EVALUATION=0 SENTINEL_ANSWER_EVALUATION=0 \
+  ../.sentinel-phase12-venv/bin/python -B -m pytest -q -p no:cacheprovider tests/unit --tb=short -ra
+../.sentinel-phase12-venv/bin/ruff check .
+../.sentinel-phase12-venv/bin/ruff format --check .
+```
+
+### Phase 14.3 local verification
+
+On the cumulative branch based on `8320aeb`, **457 focused offline tests
+passed in 3.08 seconds**. Ruff lint and format checks passed on seven Python
+files. All eight integration, cache and evaluation gates were off. The
+original Phase 10 manifests and scoring helpers are unchanged.
+
+The scripted candidate returned 50 stage records versus 54 for the reference.
+Fourteen answerable rankings yielded Recall@1 of 8/14, Recall@3 of 11.5/14
+and MRR of 0.750. Six of 13 evaluated answerable cases were complete,
+9/18 required spans were covered and 8/11 verified citations were relevant.
+Two of three unsupported cases correctly abstained. Q9 timed out during
+generation and Q11 failed during retrieval by design. The paired joint result
+changed from 15/16 to 8/16. Local Markdown and JSON reports remained outside
+Git and the JSON reproduced the Markdown. These examples exercise the
+scoring logic only. No model, database or service was contacted.
+
+### Phase 14.2 local verification
+
+On the cumulative branch based on `8320aeb`, **197 focused offline tests passed
+in 1.20 seconds** across trace, evaluation contract, turn audit, gateway
+accounting and gateway execution suites. An intermediate run had one failure
+after adding the fallback flag. The exact field allowlist test was updated
+to include that boolean. Ruff lint and formatting passed on both new Python
+files. All eight integration, cache and evaluation gates were off. No live
+inference, database access or trace export occurred.
+
+### Phase 14.1 local verification
+
+On top of `8320aeb`, **158 focused offline tests passed in 0.90 seconds**
+using Python 3.11.14. The contract, retrieval scoring, paired reader rehearsal
+and fixed-context answer suites ran with all six integration and cache gates
+and both evaluation gates disabled. Ruff 0.15.4 lint and formatting checks
+passed on both new Python files. No inference, database or controlled probe
+ran. The historical retrieval and generation measurements are unchanged.
 
 ### Phase 13 verification
 

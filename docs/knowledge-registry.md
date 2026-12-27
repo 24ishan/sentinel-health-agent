@@ -120,6 +120,238 @@ The catalog must contain exactly one `llama3.2:latest` matching `a80c4f17acd5526
 
 Each non-streaming chat uses only the trusted system instructions and one untrusted user JSON message, no tools or history, a JSON schema, temperature 0, seed 42, context size 8192 and at most 512 predicted tokens. The service still validates every selection. A length stop, unexpected assistant message or invalid selection counts as invalid output. A transport, protocol or identity failure is operational. Byte limits do not guarantee token fit or exclude server-side truncation. Structured output and role separation cannot guarantee instruction adherence.
 
+## Evaluation contracts and datasets
+
+The [evaluation contract](../tests/evaluation_contract.py) describes the two
+Phase 10 protocols and a [scripted composed protocol](#scripted-composed-evaluation).
+Dataset v1 reuses the six documents and
+ordered Q1–Q18 cases from the [retrieval benchmark](#frozen-retrieval-benchmark)
+and all 21 required phrases from the [answer benchmark](#frozen-answer-evaluation).
+Both original manifest checks must pass. Their digests also cover protocol
+settings, so neither serves as the shared dataset fingerprint.
+
+| Cases | Answerable | Retrieval expectation | Fixed-context answer target |
+| --- | --- | --- | --- |
+| Q1–Q15 | Yes | `scored` against labeled chunks | `complete` |
+| Q16–Q18 | No | `ranking_only`, excluded from scores | `correct_abstention` |
+
+These are expectations, independent of historical results. Retrieval has no
+new success threshold. Each ID must appear once in frozen order with its
+original category, chunk labels and required source phrases. Several phrases
+can refer to one chunk. The contract checks each fixed E label against source
+order, document UUID, D label, ordinal zero, text and content hash, then checks
+the required chunks per question. In ranked context, `RegistryAnswer` assigns
+E labels by position. The composed evaluator resolves them through
+the actual returned chunks before comparing evidence.
+
+Dataset v1 SHA-256 is `3172b610de04d0a78acdf7b444aa4c5e605d3ed11f17a97d83bc65a805ad194b`.
+`dataset_fingerprint()` hashes the version, ordered documents and question
+texts, fixed source mapping and case fields using the answer benchmark's
+canonical JSON encoded as UTF-8. Changed cases need a new reviewed version.
+
+`baseline` accepts `Mode.RETRIEVAL`, `Mode.FIXED` or `Mode.COMPOSED`.
+`compatible_with` requires exact equality of mode, dataset version, dataset
+digest, scorer digest and execution configuration digest.
+
+- Scorer identity covers a version label and the full frozen rules, including
+  the primary categories for retrieval. Bump the scorer version for behavior
+  changes even when the written rules stay the same.
+- Retrieval configuration covers embedding identity, raw input, truncation,
+  paired readers, limit, lexical policy, branch depth and fusion constant.
+  Fixed-context configuration covers the generation model digest and exact
+  ordered chat payloads, including instructions, inputs, schema and options.
+- The composed protocol identifies the paired script version, one-hot query
+  encoding, retrieval limit and ranked answer policy. The two sets of scripted
+  observations play the roles of reference and candidate under the same protocol.
+  Bump the script version for changes to the rehearsal. A relabeled Phase 10
+  identity cannot serve as a composed baseline. Identities alone cannot prove
+  origin or quality.
+
+Run the [contract tests](../tests/unit/test_evaluation_contract.py) with the
+existing offline suites from the repository root. The explicit probes below
+remain separately gated.
+
+```sh
+env -u OLLAMA_API_KEY -u OLLAMA_HOST -u SENTINEL_PROBE_ENDPOINT PYTHON_DOTENV_DISABLED=1 \
+  SENTINEL_TEST_INTEGRATED_DEMO=0 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 \
+  SENTINEL_TEST_CACHE_PG=0 SENTINEL_TEST_CACHE_MODELS=0 SENTINEL_RETRIEVAL_EVALUATION=0 SENTINEL_ANSWER_EVALUATION=0 \
+  ../.sentinel-phase12-venv/bin/python -B -m pytest -q -p no:cacheprovider tests/unit/test_evaluation_contract.py \
+  tests/unit/test_retrieval_evaluation.py tests/unit/test_retrieval_evaluation_run.py tests/unit/test_answer_evaluation.py --tb=short -ra
+../.sentinel-phase12-venv/bin/ruff check tests/evaluation_contract.py tests/unit/test_evaluation_contract.py
+../.sentinel-phase12-venv/bin/ruff format --check tests/evaluation_contract.py tests/unit/test_evaluation_contract.py
+```
+
+## Local evaluation tracing
+
+The [test-side trace](../tests/evaluation_trace.py) accepts one trusted,
+sequential host and one evaluation mode. Only the composed demonstration
+uses it directly. A host can observe a
+synthetic execution with `with trace.stage("Q1", Stage.GENERATE) as span:`
+on a `Trace(Mode.FIXED)`. Only the exact active handle can receive observations.
+
+- A fresh run UUID and frozen question ID identify a case in this run. Every
+  stage has its own UUID. The host explicitly attaches a returned
+  [TurnAudit](agent-orchestration.md#standalone-turn-audit-metadata) via
+  `trace.turn(span, audit)` or a final [gateway Request](model-gateway.md#accounting-boundary)
+  via `trace.gateway(span, request)`. Both are optional and retain their own
+  distinct IDs. Reusing any UUID within a run fails. The host must verify
+  provenance and association. A valid UUID alone proves neither.
+- Each case permits `RETRIEVE` for retrieval-only, `GENERATE` for fixed context
+  or both in that order for composed evaluation, then at most one `SCORE`.
+  In composed mode only, the host marks an empty retrieval on its active
+  handle to skip generation. Each execution stage permits one turn and one
+  matching embedding or generation request with up to three primary attempts
+  and one final fallback. No overlapping stages, duplicates or eviction.
+  `trace.records` returns at most 54 immutable records in composed mode
+  and 36 in either other mode across the 18 cases.
+  `close()` seals an idle trace even if incomplete. Missing stages remain unknown.
+- A stage records local monotonic elapsed nanoseconds and how the block
+  exited. `RETURNED` means normal control flow. `FAILED`, `TIMEOUT` and
+  `CANCELLED` preserve the original exception for the caller without storing it.
+  Place an asyncio timeout inside the stage to observe its translated timeout.
+  A deadline outside the stage can appear as cancellation. Attach available
+  snapshots explicitly before propagation. Never invent a turn for cancellation
+  without a returned outcome or infer remote completion.
+- An attempt can succeed before a logical request fails. Scoring requires a
+  returned execution and, if observed, a successful request. Only a returned
+  fixed-context or composed scoring stage may retain an explicit `trace.verdict(span, value)`
+  of `Verdict.CORRECT` or `Verdict.INCORRECT`. No correctness is inferred from
+  execution, turn status or dispatch. Retrieval has no binary threshold.
+
+The trace keeps turn status and counters, request operation and outcome,
+ordered attempt outcomes, fallback flags, tri-state dispatch, token counts
+with provenance and separate timings. Unknown values stay unknown. Zero
+attempts differ from a missing request. Only disjoint queue and local attempt
+times are checked together for containment in request time. Stage, request
+and provider durations overlap and must never be added together.
+
+Use only approved synthetic cases. The collector accepts no arbitrary metadata,
+prompts, answers, quotes, vectors, tool data, patient identifiers, credentials,
+exception text or raw provider responses. IDs and timing may still be linkable.
+There is no persistence, logging, network export or protection against a
+malicious host. The trace cannot certify execution or replace a durable audit.
+
+Run the [offline trace checks](../tests/unit/test_evaluation_trace.py) from
+the repository root with the retained environment.
+
+```sh
+env -u OLLAMA_API_KEY -u OLLAMA_HOST -u SENTINEL_PROBE_ENDPOINT PYTHON_DOTENV_DISABLED=1 \
+  LANGSMITH_TRACING=false LANGCHAIN_TRACING=false LANGCHAIN_TRACING_V2=false OTEL_SDK_DISABLED=true \
+  SENTINEL_TEST_INTEGRATED_DEMO=0 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 \
+  SENTINEL_TEST_CACHE_PG=0 SENTINEL_TEST_CACHE_MODELS=0 SENTINEL_RETRIEVAL_EVALUATION=0 SENTINEL_ANSWER_EVALUATION=0 \
+  ../.sentinel-phase12-venv/bin/python -B -m pytest -q -p no:cacheprovider tests/unit/test_evaluation_trace.py \
+  tests/unit/test_evaluation_contract.py tests/unit/test_agent_audit.py tests/unit/test_model_gateway.py \
+  tests/unit/test_model_gateway_execution.py --tb=short -ra
+../.sentinel-phase12-venv/bin/ruff check tests/evaluation_trace.py tests/unit/test_evaluation_trace.py
+../.sentinel-phase12-venv/bin/ruff format --check tests/evaluation_trace.py tests/unit/test_evaluation_trace.py
+```
+
+## Scripted composed evaluation
+
+Run the [Markdown report](../tests/evaluation_report.py) from the repository
+root in a subshell. The command prints results locally. Use
+`await tests.evaluation_report.demo()` for the JSON-compatible result of one
+paired run and `markdown(result)` to render that same observation.
+
+```sh
+(
+  unset OLLAMA_API_KEY OLLAMA_HOST SENTINEL_PROBE_ENDPOINT
+  export PYTHON_DOTENV_DISABLED=1 LANGSMITH_TRACING=false LANGCHAIN_TRACING=false LANGCHAIN_TRACING_V2=false OTEL_SDK_DISABLED=true
+  export SENTINEL_TEST_INTEGRATED_DEMO=0 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0
+  export SENTINEL_TEST_CACHE_PG=0 SENTINEL_TEST_CACHE_MODELS=0 SENTINEL_RETRIEVAL_EVALUATION=0 SENTINEL_ANSWER_EVALUATION=0
+  ../.sentinel-phase12-venv/bin/python -B -m tests.evaluation_report
+)
+```
+
+The [runner](../tests/composed_evaluation.py) uses real `RegistryQuery` and
+`RegistryAnswer` control flow with scripted dependencies. A one-hot vector
+identifies a synthetic question. The reader returns up to three frozen chunks
+in scripted order and the selector acts on the actual payload. No live
+provider, database, gateway or application participates. Accounting stays
+unavailable. Local stage timings cover query and ranking, the scripted
+generator callback, and answer scoring separately. They exclude some service
+validation and are unsuitable for model latency claims.
+
+For example, Q15 returns D2, D3, D1. The selector cites E1 and E3. Their
+document UUIDs and ordinals identify D2 and D1. The runner verifies the
+returned chunks against the frozen sources, ignoring only distance, then
+translates the positional labels for the existing answer scorer. That scorer
+rechecks citation metadata, offsets and quote text. A provenance mismatch
+aborts the rehearsal. Only approved labels, counts, metrics and stage
+metadata reach the report.
+
+| Measure | Population and interpretation |
+| --- | --- |
+| Recall@1, Recall@3 and MRR | Macro means over answerable cases with returned rankings. Empty retrieval scores zero. Reciprocal rank stops at the returned list. Primary remains Q7–Q15. |
+| Completeness and coverage | Complete answers divided by evaluated answerable cases, and covered phrases divided by their required phrases. Empty retrieval, invalid output and false abstention earn zero coverage. |
+| Relevant-source precision | Relevant verified citations divided by all verified citations, including those on unsupported questions. Exact provenance alone cannot establish relevance. |
+| Abstention | Correct abstentions and unsupported answers use unsupported cases. False abstentions use answerable cases. Empty retrieval is a separate outcome. |
+| Joint success | All relevant chunks retrieved and a complete answer, or explicit correct abstention on an unsupported case. Divide by cases with evaluated outcomes. |
+
+A failed retrieval yields no quality scores. A generation timeout preserves
+retrieval metrics. Operational failures are reported separately. A returned
+invalid selection receives an incorrect verdict. Cancellation propagates.
+Unavailable ratios remain null. Missing required sources indicate retrieval
+loss. Missed available phrases or irrelevant sources can also implicate
+generation, as in Q14. A false abstention with missing evidence alone does
+not establish a generator defect. These labels can overlap and do not prove
+root cause.
+
+The comparison checks the composed identity, ordered case set and stage
+correlation for both local runs. Both traces must be closed. Every case must
+end with a returned score and a verdict matching its expected versus observed
+answer status, or with a failed or timed-out execution for an operational
+failure. Closing a partial run is valid for inspection only. Cancellation
+never qualifies as a completed case. The comparison trusts locally generated
+rows and does not validate imported reports. It recomputes deltas on matching rankings
+and matching quality outcomes separately. Regressed and improved case IDs
+track changes in meeting the expected answer target. Operational losses and
+recoveries have separate lists. There are no quality thresholds. The
+[recorded example](PROJECT_STATE.md#phase-143-local-verification) demonstrates
+the arithmetic on scripted outcomes only.
+
+For [focused offline verification](../tests/unit/test_composed_evaluation.py),
+use the same subshell settings above with these commands instead of the report.
+
+```sh
+bin=../.sentinel-phase12-venv/bin
+$bin/python -B -m pytest -q -p no:cacheprovider tests/unit/test_composed_evaluation.py \
+  tests/unit/test_evaluation_contract.py tests/unit/test_evaluation_trace.py \
+  tests/unit/test_retrieval_evaluation.py tests/unit/test_retrieval_evaluation_run.py \
+  tests/unit/test_answer_evaluation.py tests/unit/test_registry_query.py tests/unit/test_registry_answer.py --tb=short -ra
+set -- tests/evaluation_contract.py tests/evaluation_trace.py tests/composed_evaluation.py tests/evaluation_report.py \
+  tests/unit/test_evaluation_contract.py tests/unit/test_evaluation_trace.py tests/unit/test_composed_evaluation.py
+$bin/ruff check "$@"
+$bin/ruff format --check "$@"
+```
+
+## Observability compatibility review
+
+**Keep the evaluation local.** The scripted demonstration already exposes
+case-level failures, stage timing, evidence checks and matched regressions.
+External tools would introduce new disclosure paths without improving the
+deterministic scoring of these 18 cases.
+
+Local checks used Python 3.11.14 in the retained development environment.
+All 29 direct pins in `requirements.txt` and `requirements-dev.txt` matched
+installed metadata and `pip check` found no broken requirements. Relevant
+pins include LangChain 1.2.10, Core 1.2.17, Community 0.4.1, LangGraph 1.0.10,
+Pydantic 2.12.5 and Ollama 0.6.1. This is one installed resolution, not a
+lock on transitive dependencies. No tracer or evaluator was enabled.
+
+| Tool | Compatibility evidence | Additional value and exposure |
+| --- | --- | --- |
+| LangSmith | Installed transitively at 0.18.0. Core requires at least 0.3.45 and Community at least 0.1.125, both below 1.0.0. Existing synthetic hosts use `tracing_context(enabled=False)`. Enabled callbacks and delivery are untested. | Shared run inspection could help diagnose distributed execution. Tracing can send inputs, outputs, errors and metadata to a configured endpoint. [Hiding inputs and outputs](https://docs.langchain.com/langsmith/conditional-tracing) still leaves other fields. |
+| Langfuse | Absent. [Published Python requirements](https://pypi.org/project/langfuse/) admit 3.11. OpenTelemetry API 1.46.2 is installed, but its SDK and OTLP exporter are absent. Dependency resolution and callback compatibility are unverified. | Cross-service timelines may help later. Spans can carry payloads and identifiers to a collector. [Export masking](https://langfuse.com/docs/observability/features/masking) does not protect independent exporters. A private backend still requires access and retention controls. |
+| RAGAS | Absent, as are `datasets` and `openai`. [Published metadata](https://pypi.org/project/ragas/) admits 3.11. No resolver, model adapter or metric was exercised. | [Faithfulness](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/faithfulness/) may add value for free-text answers. Judge calls can expose questions, context and answers to the selected model provider. Usage analytics have a [separate opt-out](https://github.com/vibrantlabsai/ragas). Judge scores require calibration and cannot establish clinical correctness. |
+
+Reconsider only for a concrete gap. First review a specific dependency
+resolution in isolation, use synthetic canaries, inspect callbacks and all
+outbound paths including errors, retries and shutdown, and define access,
+retention and deletion. Prefer the existing allowlisted summaries over raw
+framework capture. The review did not verify network isolation or authorize
+installation, export or live evaluation.
+
 ## Frozen answer evaluation
 
 The [generation-only benchmark](../tests/answer_evaluation.py) reuses the unchanged [retrieval manifest](#frozen-retrieval-benchmark). Its separate SHA-256 is `12d1248bd6ec0ef9df02c9fab7dfae5ddc65dee5d742ca14aee3a3b0c940c7b2`. The fingerprint covers that manifest digest, the generation digest, all ordered chat payloads including instructions, schema and options, required source phrases and scoring rules. Validate before dispatch and preserve this version regardless of results.
