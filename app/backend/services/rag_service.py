@@ -20,6 +20,7 @@ from app.utils.config import (
     LLM_MODEL,
 )
 from app import setup_logging
+from app.backend.model_gateway.budget import model_budget
 from app.backend.services.prompts import ClinicalPrompts
 from app.utils.retry import async_retry, RetryConfig
 
@@ -50,24 +51,46 @@ class MedicalRAG:
     medical advice using Ollama LLM based on patient vitals.
 
     Attributes:
-        embeddings (OllamaEmbeddings): Embeddings model for similarity search
-        llm (OllamaLLM): Language model for generating advice
+        embeddings: Async embedding service for similarity search
+        llm: Direct OllamaLLM when no gateway factory is supplied
         vector_store (Optional[PGVectorStore]): PostgreSQL vector store
         engine (Optional[PGEngine]): Database engine with connection pooling
         is_initialized (bool): Service initialization status
     """
 
-    def __init__(self) -> None:
+    gateway = None
+    _cleanup = None
+
+    def __init__(self, *, gateway_factory=None, shared_gateway=None) -> None:
         """Initialize MedicalRAG instance with connection pooling."""
-        self.embeddings: OllamaEmbeddings = OllamaEmbeddings(
-            model=MEDICAL_EMBEDDING_MODEL
-        )
         self.db_url: str = DATABASE_URL
         self.vector_store: Optional[PGVectorStore] = None
-        self.llm: OllamaLLM = OllamaLLM(model=LLM_MODEL)
+        self._shared = shared_gateway is not None
+        if gateway_factory is None and not self._shared:
+            self.embeddings = OllamaEmbeddings(model=MEDICAL_EMBEDDING_MODEL)
+            self.llm = OllamaLLM(model=LLM_MODEL)
+            self.engine = PGEngine.from_connection_string(self.db_url)
+        else:
+            from sqlalchemy.ext.asyncio import create_async_engine
+            from app.utils.config import OLLAMA_HOST
 
-        # Initialize engine once for connection pooling
-        self.engine: Optional[PGEngine] = PGEngine.from_connection_string(self.db_url)
+            if self._shared:
+                if gateway_factory is not None:
+                    raise ValueError("Expected a single gateway owner")
+                shared_gateway.check_generation(LLM_MODEL)
+                shared_gateway.check_embedding(OLLAMA_HOST, MEDICAL_EMBEDDING_MODEL)
+                self.gateway = shared_gateway
+            else:
+                self.gateway = gateway_factory(
+                    host=OLLAMA_HOST,
+                    generation=LLM_MODEL,
+                    embedding=MEDICAL_EMBEDDING_MODEL,
+                )
+            if self.gateway is None:
+                raise ValueError("Expected an explicit model gateway")
+            self.embeddings = self.gateway
+            # from_connection_string runs implicit embeddings on a different loop.
+            self.engine = PGEngine.from_engine(create_async_engine(self.db_url))
         self.is_initialized: bool = False
 
     async def initialize(self) -> None:
@@ -118,11 +141,15 @@ class MedicalRAG:
 
     async def generate_once(self, prompt: str) -> str:
         """One invocation. Durable callers own retries and error classification."""
+        if self.gateway is not None:
+            return await self.gateway.generate(prompt)
         return await self.llm.ainvoke(prompt)
 
     @async_retry(OLLAMA_RETRY_CONFIG)
     async def _call_ollama_embeddings(self, query: str) -> list[float]:
         """Call Ollama embeddings with retry logic."""
+        if self.gateway is not None:
+            return await self.embeddings.aembed_query(query)
         return self.embeddings.embed_query(query)
 
     @async_retry(OLLAMA_RETRY_CONFIG)
@@ -209,7 +236,7 @@ class MedicalRAG:
         """Probe live dependencies once without reinitializing or logging details."""
         results = {"embedding_model": False, "vector_store": None, "llm_model": False}
         try:
-            async with asyncio.timeout(5):
+            async with model_budget(5):
                 vector = await self.embeddings.aembed_query("test")
                 results["embedding_model"] = bool(vector)
                 if vector:
@@ -221,7 +248,7 @@ class MedicalRAG:
             logger.warning("RAG retrieval probe failed")
 
         try:
-            async with asyncio.timeout(10):
+            async with model_budget(10):
                 results["llm_model"] = bool(await self.generate_once("Hello"))
         except Exception:
             logger.warning("RAG inference probe failed")
@@ -238,6 +265,28 @@ class MedicalRAG:
 
     async def close(self) -> None:
         """Cleanup resources on shutdown."""
+        if self.gateway is None or self._shared:
+            await self._close_engine()
+            return
+        if self._cleanup is None:
+            self._cleanup = asyncio.create_task(self._close_owned())
+            self._cleanup.add_done_callback(self._cleanup_done)
+        # Outer API / worker timeouts must report failure promptly even when
+        # the client's own close or a running dependency ignores cancellation.
+        await asyncio.shield(self._cleanup)
+
+    @staticmethod
+    def _cleanup_done(task):
+        if task.cancelled() or task.exception() is not None:
+            logger.error("Gateway RAG shutdown incomplete")
+
+    async def _close_owned(self):
+        try:
+            await self.gateway.aclose()
+        finally:
+            await self._close_engine()
+
+    async def _close_engine(self):
         if self.engine:
             await self.engine.close()
             logger.info("✅ RAG service engine disposed")

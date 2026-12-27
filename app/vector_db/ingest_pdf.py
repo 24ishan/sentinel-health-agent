@@ -15,6 +15,7 @@ import hashlib
 import os
 
 from langchain_community.document_loaders import PyPDFLoader
+from langchain_core.embeddings import Embeddings
 from langchain_ollama import OllamaEmbeddings
 from langchain_postgres import PGEngine, PGVectorStore
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -49,13 +50,14 @@ class PostgresRAGManager:
         self.table_name = table_name
         self.ollama_host = ollama_host
         self.vector_store: PGVectorStore | None = None
-        self.embeddings: OllamaEmbeddings | None = None
+        self.embeddings: Embeddings | None = None
+        self._gateway = None
 
     # ── Factory ───────────────────────────────────────────────────────────
 
     @classmethod
     async def create(
-        cls, engine, table_name: str, ollama_host: str
+        cls, engine, table_name: str, ollama_host: str, *, gateway=None
     ) -> "PostgresRAGManager":
         """
         Create and fully initialise a PostgresRAGManager instance.
@@ -69,12 +71,15 @@ class PostgresRAGManager:
             Fully initialised PostgresRAGManager.
         """
         instance = cls(engine, table_name, ollama_host)
+        if gateway is not None:
+            gateway.check_embedding(ollama_host, MEDICAL_EMBEDDING_MODEL)
+            instance._gateway = gateway
         await instance._initialize()
         return instance
 
     # ── Initialisation helpers ────────────────────────────────────────────
 
-    async def _init_embeddings_with_retry(self) -> OllamaEmbeddings:  # type: ignore[return]
+    async def _init_embeddings_with_retry(self) -> Embeddings:  # type: ignore[return]
         """
         Connect to Ollama embeddings with up to 3 retries.
 
@@ -88,10 +93,12 @@ class PostgresRAGManager:
         for attempt in range(1, max_retries + 1):
             try:
                 logger.info(f"Connecting to Ollama... Attempt {attempt}/{max_retries}")
-                embeddings = OllamaEmbeddings(
-                    model=MEDICAL_EMBEDDING_MODEL,
-                    base_url=self.ollama_host,
-                )
+                embeddings = self._gateway
+                if embeddings is None:
+                    embeddings = OllamaEmbeddings(
+                        model=MEDICAL_EMBEDDING_MODEL,
+                        base_url=self.ollama_host,
+                    )
                 # Smoke-test the connection
                 if not await embeddings.aembed_query("test"):
                     raise RuntimeError("Empty embedding")
@@ -170,7 +177,7 @@ class PostgresRAGManager:
             True if the hash is found in the vector store metadata.
         """
         results = await self.vector_store.asimilarity_search(
-            query="",  # Empty query skips heavy vector math
+            query="",  # PGVectorStore still embeds this query.
             k=1,
             filter={"file_hash": file_hash},
         )
@@ -190,12 +197,13 @@ class PostgresRAGManager:
         """
         file_name = os.path.basename(file_path)
         file_hash = self.get_file_hash(file_path)
+        label = file_name if self._gateway is None else "uploaded PDF"
 
         if await self.is_already_indexed(file_hash):
-            logger.info(f"Skipping '{file_name}': already present in database.")
+            logger.info(f"Skipping '{label}': already present in database.")
             return {"status": "skipped", "chunks": 0, "message": "Already indexed"}
 
-        logger.info(f"Indexing new document: {file_name}")
+        logger.info(f"Indexing new document: {label}")
 
         try:
             loader = PyPDFLoader(file_path)
@@ -217,8 +225,9 @@ class PostgresRAGManager:
                 chunk.metadata.update({"file_hash": file_hash, "source": file_name})
 
             await self.vector_store.aadd_documents(chunks)
-            logger.info(f"✅ Indexed {len(chunks)} chunks from {file_name}")
-            logger.debug(f"🔐 File hash: {file_hash}")
+            logger.info(f"✅ Indexed {len(chunks)} chunks from {label}")
+            if self._gateway is None:
+                logger.debug(f"🔐 File hash: {file_hash}")
 
             return {
                 "status": "indexed",
@@ -227,7 +236,8 @@ class PostgresRAGManager:
             }
         except Exception as exc:
             logger.error("PDF indexing failed")
-            return {"status": "failed", "chunks": 0, "error": str(exc)}
+            error = str(exc) if self._gateway is None else "PDF indexing failed"
+            return {"status": "failed", "chunks": 0, "error": error}
 
     # ── Search ────────────────────────────────────────────────────────────
 
@@ -247,12 +257,16 @@ class PostgresRAGManager:
             return []
         try:
             results = await self.vector_store.asimilarity_search(query, k=limit)
-            logger.debug(
-                f"🔍 Search returned {len(results)} results for: {query[:50]}..."
-            )
+            if self._gateway is None:
+                logger.debug(
+                    f"🔍 Search returned {len(results)} results for: {query[:50]}..."
+                )
             return results
         except Exception as exc:
-            logger.error(f"Search failed: {exc}", exc_info=True)
+            if self._gateway is None:
+                logger.error(f"Search failed: {exc}", exc_info=True)
+            else:
+                logger.error("PDF search failed")
             return []
 
 

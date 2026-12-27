@@ -109,6 +109,9 @@ class OllamaEmbeddingProvider:
             raise
 
     async def embed(self, texts: tuple[str, ...]) -> Sequence[Sequence[float]]:
+        return await self._embed(texts, None)
+
+    async def _embed(self, texts: tuple[str, ...], observer):
         name = self.identity.model_name
         if (
             not isinstance(texts, tuple)
@@ -117,13 +120,19 @@ class OllamaEmbeddingProvider:
         ):
             raise ValueError(f"Expected 1–{MAX_BATCH} nonblank texts")
         await self._verify_model()
+        if observer is not None:
+            observer.begin()
         result = await _request(
             self._client.embed(model=name, input=texts, truncate=False)
         )
+        if observer is not None:
+            observer.received(result)
         if getattr(result, "model", None) != name:
             self._ready = False
             raise ProviderError("Unverified embedding response model")
         await self._verify_model()
+        if observer is not None:
+            observer.verified()
         vectors = getattr(result, "embeddings", None)
         if not isinstance(vectors, (list, tuple)) or len(vectors) != len(texts):
             raise ProviderError("Invalid Ollama embedding count")

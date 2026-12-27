@@ -92,6 +92,14 @@ Require both local images, a local Docker socket and the existing owned fixtures
 Verify child, container and tmpfs cleanup and a fresh controlled report. Stop
 on failure without automatic retry. Keep the dedicated gate off for other suites.
 
+For [public cache verification](../../../docs/cache-verification.md), keep
+both dedicated cache gates and all four integration gates off for offline
+rehearsal. Expect two skips before fixture setup. Require separate approvals
+for the single-node scripted PG17 check, the four-request generation
+diagnostic and the bounded local model comparison. The diagnostic uses
+only the explicitly approved Ollama origin with all six gates off.
+Verify each owned fixture's teardown independently of its JSON report.
+
 ## Report evidence
 
 List commands run, outcomes, counts, duration when available, failures, skips

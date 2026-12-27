@@ -136,6 +136,13 @@ A timeout or lost commit response can leave the database change committed. The w
 
 The existing patient-aware prompt uses retrieved guidelines and current context. The new path makes at most one model invocation per attempt. Inference failures, recognized timeouts and invalid responses use `INFERENCE_FAILED`, `TIMEOUT` and `INVALID_ADVICE`. Blank, non-string, NUL-containing and invalid UTF-8 text are rejected. Structural acceptance establishes neither clinical accuracy nor safety or grounding.
 
+With [optional model gateway composition](model-gateway.md#legacy-runtime-composition),
+the same generation deadline covers patient context, implicit query embedding,
+retrieval and inference. Each model operation permits one gateway attempt.
+The durable worker still owns retry scheduling, lease checks and finalization.
+Its existing RAG close budget bounds the wait for local cleanup. A timeout
+reports failure even if provider work continues. Default worker startup is unchanged.
+
 [D3 orchestration](../app/backend/services/enrichment_worker.py) initializes one RAG instance before claiming. Recognized transient setup failures retry on that instance after 1, 2, 4 and successively longer delays capped at 30 seconds. Unexpected errors stop the process with a sanitized failure. Each slot claims only when free and finishes generation and finalization before another claim. A separate serial maintenance task runs even when all slots are busy.
 
 | Provisional setting | Default and behavior |

@@ -20,6 +20,7 @@ from sqlalchemy import text
 
 from app import setup_logging
 from app.backend.schemas import ClinicalAlertResponse, UploadResponse
+from app.backend.model_gateway.budget import model_budget
 from app.backend.services.history import AlertHistory
 
 logger = setup_logging()
@@ -81,7 +82,7 @@ async def rag_health_check(request: Request):
         report = {"status": state.rag_status}
     else:
         try:
-            async with asyncio.timeout(RAG_PROBE_TIMEOUT):
+            async with model_budget(RAG_PROBE_TIMEOUT):
                 report = await state.rag_service.health_check()
         except Exception:
             logger.warning("API RAG probe failed")
@@ -124,10 +125,16 @@ async def upload_document(
     try:
         from app.utils.config import OLLAMA_HOST, VECTOR_TABLE_NAME
 
-        async with asyncio.timeout(INDEX_SETUP_TIMEOUT):
+        async with model_budget(INDEX_SETUP_TIMEOUT):
             module = await asyncio.to_thread(import_module, "app.vector_db.ingest_pdf")
+            state = request.app.state
+            options = {}
+            if getattr(state, "model_gateway_factory", None) is not None:
+                from app.backend.model_gateway.legacy import api_models
+
+                options["gateway"] = api_models(state)
             manager = await module.PostgresRAGManager.create(
-                request.app.state.engine, VECTOR_TABLE_NAME, OLLAMA_HOST
+                state.engine, VECTOR_TABLE_NAME, OLLAMA_HOST, **options
             )
     except Exception:
         logger.warning("PDF indexing unavailable")

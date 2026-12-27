@@ -106,12 +106,16 @@ class ChatbotGraphBuilder:
     _LLM_MODEL: str = LLM_MODEL
     _OLLAMA_HOST: str = OLLAMA_HOST
 
-    def __init__(self, tools: list) -> None:
+    def __init__(self, tools: list, *, gateway=None) -> None:
         """
         Args:
             tools: List of @tool-decorated async functions provided by PatientToolkit.
         """
         self._tools = tools
+        self._gateway = gateway
+        if gateway is not None:
+            self._llm = gateway.bind_tools(tools, self._OLLAMA_HOST, self._LLM_MODEL)
+            return
         # Bind tools to ChatOllama — ChatOllama supports tool-calling; OllamaLLM does not
         self._llm = ChatOllama(
             model=self._LLM_MODEL,
@@ -122,13 +126,8 @@ class ChatbotGraphBuilder:
 
     # ── LangGraph nodes ──────────────────────────────────────────────────
 
-    def _llm_node(self, state: AgentState) -> dict:
-        """
-        Core LLM reasoning node.
-
-        Prepends a patient-anchored system prompt to the conversation
-        history, invokes the LLM, and returns the AI response message.
-        """
+    def _conversation(self, state: AgentState) -> list:
+        """Build the same patient-anchored conversation for both model nodes."""
         patient_id = state["patient_id"]
         system_msg = SystemMessage(
             content=NURSE_SYSTEM_PROMPT.format(patient_id=patient_id)
@@ -138,7 +137,14 @@ class ChatbotGraphBuilder:
         if not conversation or not isinstance(conversation[0], SystemMessage):
             conversation = [system_msg] + list(conversation)
 
-        response = self._llm.invoke(conversation)
+        return conversation
+
+    async def _async_llm_node(self, state: AgentState) -> dict:
+        response = await self._gateway.chat(self._llm, self._conversation(state))
+        return {"messages": [response]}
+
+    def _llm_node(self, state: AgentState) -> dict:
+        response = self._llm.invoke(self._conversation(state))
         # Malformed responses must still fail here, even with debug disabled.
         str(response.content)
         logger.debug("Chat model response received")
@@ -171,7 +177,10 @@ class ChatbotGraphBuilder:
         graph = StateGraph(AgentState)
         # Wrap bound methods in plain lambdas — LangGraph's node type expects
         # a plain callable, not a bound method reference.
-        graph.add_node("llm_node", lambda state: self._llm_node(state))  # type: ignore[arg-type]
+        if self._gateway is None:
+            graph.add_node("llm_node", lambda state: self._llm_node(state))  # type: ignore[arg-type]
+        else:
+            graph.add_node("llm_node", self._async_llm_node)
         graph.add_node("tool_executor", tool_node)
         graph.add_edge(START, "llm_node")
         graph.add_conditional_edges(
