@@ -82,17 +82,26 @@ class OllamaEvidenceGenerator:
         self._ready = True
 
     async def __call__(self, instructions: str, data: str) -> str:
+        return await self._generate(instructions, data, None)
+
+    async def _generate(self, instructions: str, data: str, observer):
         if not self._ready:
             raise RuntimeError("Explicit generator initialization required")
         self._ready = False
         async with asyncio.timeout(90):
             await self._verify()
             self._check_client()
+            if observer is not None:
+                observer.begin()
             response = await self._client.chat(**chat_parameters(instructions, data))
+            if observer is not None:
+                observer.received(response)
             await self._verify()
         if response.model != MODEL:
             raise RuntimeError("Unverified chat response model")
         self._ready = True
+        if observer is not None:
+            observer.verified()
         message = response.message
         if (
             response.done is not True

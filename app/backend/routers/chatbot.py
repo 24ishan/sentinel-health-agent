@@ -14,8 +14,6 @@ DELETE /chat/{session_id} clears the in-memory conversation history.
 GET    /chat/sessions     lists active session IDs.
 """
 
-import asyncio
-
 from asyncpg import PostgresError
 from fastapi import APIRouter, HTTPException, Request
 from httpx import HTTPStatusError, NetworkError, TimeoutException
@@ -24,6 +22,7 @@ from ollama import ResponseError
 from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeout
 
 from app import setup_logging
+from app.backend.model_gateway.budget import ModelUnavailable, model_budget
 from app.backend.mcp_tools.patient_tools import PatientToolkit
 from app.backend.schemas import ChatRequest, ChatResponse
 
@@ -65,7 +64,14 @@ def _dependency_unavailable(exc: Exception) -> bool:
         return status in {408, 429, 502, 503, 504}
     return isinstance(
         exc,
-        (ConnectionError, TimeoutError, NetworkError, TimeoutException, PoolTimeout),
+        (
+            ConnectionError,
+            TimeoutError,
+            NetworkError,
+            TimeoutException,
+            PoolTimeout,
+            ModelUnavailable,
+        ),
     )
 
 
@@ -99,7 +105,7 @@ async def nurse_chat(payload: ChatRequest, request: Request):
     try:
         from app.backend.agent.chatbot_graph import ChatbotGraphBuilder
 
-        async with asyncio.timeout(90), session_factory() as session:
+        async with model_budget(90), session_factory() as session:
             # Build tools scoped to this DB session
             tools = PatientToolkit(session, rag_service).get_tools()
 
@@ -107,7 +113,11 @@ async def nurse_chat(payload: ChatRequest, request: Request):
             # otherwise build a new one (MemorySaver is inside the compiled graph)
             graph_cache: dict = request.app.state.chatbot_graphs
             if payload.session_id not in graph_cache:
-                graph_cache[payload.session_id] = ChatbotGraphBuilder(tools).build()
+                gateway = getattr(rag_service, "gateway", None)
+                options = {} if gateway is None else {"gateway": gateway}
+                graph_cache[payload.session_id] = ChatbotGraphBuilder(
+                    tools, **options
+                ).build()
                 _active_sessions.add(payload.session_id)
 
             compiled_graph = graph_cache[payload.session_id]

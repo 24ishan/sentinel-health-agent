@@ -76,6 +76,12 @@ The [combined synthetic scenario](docs/authentication.md#combined-security-verif
 - [Turn audit metadata](docs/agent-orchestration.md#standalone-turn-audit-metadata) contains in-memory status and counts with a host-generated correlation ID. There is no durable security audit sink.
 - The [synthetic advice gate](docs/alert-persistence-foundation.md#standalone-synthetic-advice-review) controls release on one event loop. The existing enrichment worker still makes generated advice available without human approval. [Targeted logging changes](docs/alert-persistence-foundation.md#targeted-diagnostic-privacy) reduce sensitive diagnostics while leaving API responses unchanged.
 
+The default API and worker commands still use direct LangChain clients.
+[Opt-in gateway composition](docs/model-gateway.md#legacy-runtime-composition)
+is prepared for offline testing of legacy RAG, chat and uploads. There is no
+environment switch, CLI option or request parameter to enable it. It does not
+activate the standalone registry, orchestration or security components.
+
 ### Nurse Chatbot Flow
 
 The diagram describes the current API. The separate [bounded orchestration package](docs/agent-orchestration.md) supports completed-turn PostgreSQL history through an injected store. It has no API or dashboard connection.
@@ -114,6 +120,8 @@ Nurse types message  →  POST /chat  →  LangGraph Agent:
 | **LangGraph Agent** | `app/backend/agent/chatbot_graph.py` | `ChatbotGraphBuilder` class — StateGraph + MemorySaver |
 | **Standalone authentication** | `app/backend/authentication/` | [Verifies JWT access tokens](docs/authentication.md) using local RSA keys. Includes a PostgreSQL identity-binding reader and an opt-in FastAPI dependency. The [test-only browser demo](docs/authentication.md#local-synthetic-security-demo) uses simulated data. No live provider or existing route integration. |
 | **Standalone authorization** | `app/backend/authorization/` | [Derives an orchestration scope](docs/authorization.md) from independently supplied identity and trusted grants. An optional [PostgreSQL reader](docs/authorization.md#postgresql-authorization-records) loads trusted facts. No API integration. |
+| **Model gateway** | `app/backend/model_gateway/` | [Bounded execution and accounting](docs/model-gateway.md) with separate registry adapters and [default-disabled legacy integration](docs/model-gateway.md#legacy-runtime-composition). |
+| **Standalone public FAQ cache** | `app/backend/public_cache/` | [Synthetic public-only lookup and validation](docs/public-cache.md) with isolated PostgreSQL + pgvector definitions and a [controlled benchmark](docs/cache-verification.md). No application schema or activation. |
 | **Standalone orchestration** | `app/backend/orchestration/` | Async LangGraph, scoped tools, turn budgets and completed-turn checkpoints |
 | **Patient tools** | `app/backend/mcp_tools/patient_tools.py` | `PatientToolkit` class — `StructuredTool` wrappers |
 | **Core Router** | `app/backend/routers/core.py` | `/` `/health` `/health/rag` `/history` `/upload` |

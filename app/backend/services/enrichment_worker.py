@@ -12,6 +12,7 @@ from typing import TypeVar
 from asyncpg import InterfaceError, PostgresError
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.backend.model_gateway.budget import model_budget
 from app.backend.services.alert_enrichment import (
     AlertEnrichment,
     GeneratedAdvice,
@@ -122,7 +123,7 @@ class EnrichmentWorker:
 
     async def _process(self, job: ClaimedJob) -> Finalization | StoreFailure:
         try:
-            async with asyncio.timeout(self.settings.generation_timeout):
+            async with model_budget(self.settings.generation_timeout):
                 outcome = await self.generator.generate(job)
         except TimeoutError:
             outcome = RetryableFailure(ErrorCode.TIMEOUT)

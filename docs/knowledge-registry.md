@@ -109,6 +109,11 @@ The selector receives fixed trusted instructions separately from a compact JSON 
 
 ## Ollama evidence selection
 
+The optional [gateway evidence route](model-gateway.md#registry-routes) shares
+the same chat and catalog checks. It returns native JSON text to the caller.
+Only the existing answer service validates quotation provenance. The evaluation
+and direct generator interface remain independent of gateway execution.
+
 Construct [OllamaEvidenceGenerator](../app/vector_db/ollama_evidence_generator.py) with a dedicated, caller-owned `ollama.AsyncClient`. Initialize it explicitly with `await generator.initialize()` and pass it to `RegistryAnswer` for sequential use. The caller must keep the client configuration fixed, use a direct transport with no retries or proxies, disable redirects and environment settings, supply no credentials and close the client. The adapter checks finite positive HTTPX timeouts and client settings through the pinned Ollama 0.6.1 client's internal HTTPX client.
 
 The catalog must contain exactly one `llama3.2:latest` matching `a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72` at initialization and around each chat. The response model must match. An operational failure aborts the evaluation. Catalog checks cannot authenticate model provenance or exclude a temporary change during inference.
@@ -260,6 +265,12 @@ Unexpected errors and uncertain database outcomes propagate and stop further int
 After an uncertain commit, resubmit the same identity, bytes and configuration with `retry=False` and the original expected digest. Inspect the durable reservation result before requesting a new attempt. No failure write compensates for an ambiguous publication. Earlier completed files remain committed.
 
 ## Ollama embedding adapter
+
+The optional [gateway embedding route](model-gateway.md#registry-routes) uses
+the initialized adapter's existing catalog and inference operations and checks
+vector validity before returning the original ordered results. Its model label
+allowlist is narrower than the direct adapter's tagged-name contract. Existing
+ingestion, retrieval and probes do not use gateway admission or retries.
 
 Construct [OllamaEmbeddingProvider](../app/vector_db/ollama_embedding_provider.py) with a caller-owned `ollama.AsyncClient` configured for an explicit endpoint and an immutable `EmbeddingIdentity`. Use one adapter per sequential caller. Keep the client configuration fixed. All four HTTPX timeouts (connect, read, write and pool) must be finite and positive. The pinned Ollama 0.6.1 client defaults to unbounded timeouts and has no public timeout accessor. The adapter checks `client._client.timeout` and fails closed if that interface is unavailable.
 

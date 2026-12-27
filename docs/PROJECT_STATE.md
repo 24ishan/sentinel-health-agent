@@ -4,6 +4,13 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
+**Phase 13 is pending PR review on `feat/model-gateway`.** The local
+[model gateway](model-gateway.md) and [public FAQ cache](public-cache.md)
+changes are uncommitted. The [controlled comparison](cache-verification.md#revised-controlled-results)
+passed for the synthetic workload. Benefits came from exact hits only.
+Legacy runtime adoption stays disabled by default. No application cache
+connection, migration, release or deployment is included.
+
 **The [integrated backend demonstration](integrated-backend-demo.md#controlled-result) is complete within its controlled synthetic scope.** The project owner ran the approved scenario once. [PR #30](https://github.com/24ishan/sentinel-health-agent/pull/30) merged head `bd195cbb0b3e08df0b12b6c1f3bb53443f1fee15` into `main` at `a8bdceaae69724efa7a9c485713e411cc12ddf0d`. Both [hosted CI runs](#integrated-demonstration-hosted-verification) passed. The application and its advice publication path are unchanged.
 
 **[Part B1, local report viewer](integrated-backend-demo.md#local-report-viewer) passed independent ChatGPT review.** Review confirmed SHA-256 `6c215c4bc35061ae601ac2ebe9b617991995ef1e08c0eeb83446ae97e77a4894`, all seven blob-index pairs, reverse applicability, unchanged Part A Python files, the viewer and a fresh 19-stage report. The local viewer cannot start a scenario or contact the application.
@@ -173,6 +180,26 @@ This milestone does not authorize application activation.
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+### Phase 13 local pre-PR checks
+
+After [legacy client credential isolation](model-gateway.md#legacy-runtime-composition),
+**1,892 offline unit tests passed in 18.60 seconds** with all six gates off.
+The new regression reproduced ambient authorization before the fix and
+verified its absence on first and repeated mocked text, chat and embedding
+requests afterward. Ruff lint and formatting passed across 174 files.
+Combined timing validation for manually assembled [accounting records](model-gateway.md#accounting-boundary)
+remains a separate follow-up. No live comparison was repeated.
+
+Before hardening, on the working tree based on `61190347ede04cad117f6479058242d4f493c5f4`,
+**1,891 offline unit tests passed in 18.56 seconds** in the retained Python
+3.11.14 host environment with all six gates disabled. A sandbox attempt stalled
+and timed out where local socket pairs were denied. No code workaround was
+used. Ruff 0.15.4 lint and formatting passed across 174 files. Dependency
+consistency passed. These local checks do not establish hosted CI status.
+See the [failed experiment](cache-verification.md#historical-evidence) and
+[revised results](cache-verification.md#revised-controlled-results) for
+the separate disposable and model verification evidence.
 
 ### Integrated demonstration hosted verification
 

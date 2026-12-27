@@ -32,10 +32,22 @@ RAG_INIT_TIMEOUT = 30.0
 RAG_CLOSE_TIMEOUT = 15.0
 
 
-async def _close_rag(rag):
+async def _close_rag(rag, owner=None):
     try:
         async with asyncio.timeout(RAG_CLOSE_TIMEOUT):
-            await rag.close()
+            if owner is None:
+                await rag.close()
+            else:
+                owner.stop_admission()
+                operations = [owner.aclose()]
+                if rag is not None:
+                    operations.append(rag.close())
+                cleanup = asyncio.gather(*operations, return_exceptions=True)
+                if any(
+                    isinstance(item, BaseException)
+                    for item in await asyncio.shield(cleanup)
+                ):
+                    raise RuntimeError("Incomplete API model cleanup")
     except Exception:
         logger.error("API RAG cleanup failed")
 
@@ -50,7 +62,12 @@ async def _initialize_rag(app: FastAPI) -> None:
             module = await asyncio.to_thread(
                 import_module, "app.backend.services.rag_service"
             )
-            rag = module.MedicalRAG()
+            if getattr(app.state, "model_gateway_factory", None) is None:
+                rag = module.MedicalRAG()
+            else:
+                from app.backend.model_gateway.legacy import api_models
+
+                rag = module.MedicalRAG(shared_gateway=api_models(app.state))
             await rag.initialize()
         app.state.rag_service = rag
         app.state.rag_status = "initialized"
@@ -69,6 +86,7 @@ async def lifespan(app: FastAPI):
     app.state.session_factory = AsyncSessionLocal
     app.state.engine = engine
     app.state.chatbot_graphs = {}
+    app.state.model_owner = None
     app.state.rag_service = None
     app.state.rag_status = "initializing"
     try:
@@ -84,8 +102,9 @@ async def lifespan(app: FastAPI):
             rag = app.state.rag_service
             app.state.rag_service = None
             app.state.rag_status = "unavailable"
-            if rag is not None:
-                await _close_rag(rag)
+            owner = app.state.model_owner
+            if rag is not None or owner is not None:
+                await _close_rag(rag, owner)
     finally:
         await engine.dispose()
 
