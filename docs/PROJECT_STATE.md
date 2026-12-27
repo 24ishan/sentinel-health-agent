@@ -4,17 +4,21 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 14 is ready for the owner to publish a pull request.** Phase 14.4
-passed independent ChatGPT final source and artifact review with no blocking
-defects. The approved nine-file patch against `8320aeb`, before this
-documentation update, has SHA-256
+**Phase 14 is merged and complete within its standalone synthetic evaluation scope.**
+[PR #32](https://github.com/24ishan/sentinel-health-agent/pull/32) merged
+`feat/evaluation-regression` into `main`. Both [hosted CI runs](#phase-14-hosted-verification)
+passed. Scripted results do not establish live-model quality or clinical
+accuracy. External observability remains deferred. No application activation occurred.
+
+**Phase 14.4 passed independent ChatGPT final source and artifact review**
+with no blocking defects. The approved nine-file patch against `8320aeb`,
+before the PR readiness documentation update, has SHA-256
 `d8b3be6f6d92a1feecfcc506af6c6b48beec8342c131fe631b546463e4412654`.
 
-Comparisons now require
-closed runs and a terminal result for every case. The [compatibility review](knowledge-registry.md#observability-compatibility-review)
+Comparisons require closed runs and a terminal result for every case.
+The [compatibility review](knowledge-registry.md#observability-compatibility-review)
 recommends retaining local evaluation and deferring external tooling.
 The [full offline regression](#phase-144-final-offline-verification) passed.
-No Phase 14 merge, hosted verification or application activation is recorded.
 
 **Phase 14.3 passed independent ChatGPT artifact and scripted demonstration
 review.** The approved nine-file patch against `8320aeb` has SHA-256
@@ -217,6 +221,19 @@ This milestone does not authorize application activation.
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+### Phase 14 hosted verification
+
+The project owner confirmed both hosted CI results.
+
+| Event | Revision | Successful run |
+| --- | --- | --- |
+| PR #32 feature head | `d525bcf139bafa7f86a7c31c8ae629ed549c815c` | PR CI #34 |
+| Merge push to `main` | `708d9c72dfba5180e23cc4d50eff3621dbcdfb2e` | Main CI #35 |
+
+Before this closure update, local `main` and `origin/main` matched the merge
+commit and the working tree was clean. Git history confirmed the feature
+head as the second parent of the merge.
 
 ### Phase 14.4 final offline verification
 
