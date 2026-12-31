@@ -7,50 +7,27 @@ get_recent_alerts, search_medical_knowledge.
 """
 
 import uuid
-import requests
 import streamlit as st
+
+from app.dashboard import client
 
 st.set_page_config(page_title="Nurse Chatbot", page_icon="💬", layout="wide")
 
-BACKEND = "http://127.0.0.1:8000"
 
 st.title("💬 Nurse Chatbot")
 st.caption("AI clinical assistant — powered by LangGraph + RAG + MCP tools")
 
 
-def get_patients() -> list:
+def reset_conversation():
+    previous = st.session_state.chat_session_id
+    st.session_state.chat_session_id = str(uuid.uuid4())
+    st.session_state.chat_messages = []
     try:
-        r = requests.get(f"{BACKEND}/patients", timeout=5)
-        if r.status_code == 200:
-            return r.json()
-    except Exception:
-        pass
-    return []
-
-
-def send_message(patient_id: str, message: str, session_id: str) -> dict:
-    try:
-        r = requests.post(
-            f"{BACKEND}/chat",
-            json={
-                "patient_id": patient_id,
-                "message": message,
-                "session_id": session_id,
-            },
-            timeout=120,
-        )
-        if r.status_code == 200:
-            return r.json()
-        return {"reply": f"Backend error {r.status_code}: {r.text}", "tools_used": None}
-    except Exception as e:
-        return {"reply": f"Cannot reach backend: {e}", "tools_used": None}
-
-
-def clear_session(session_id: str):
-    try:
-        requests.delete(f"{BACKEND}/chat/{session_id}", timeout=5)
-    except Exception:
-        pass
+        client.clear_session(previous)
+    except client.BackendError:
+        st.warning("Local chat reset. Backend deletion could not be confirmed.")
+    else:
+        st.success("Conversation reset. Backend confirmed deletion.")
 
 
 # ── Session state ─────────────────────────────────────────────────────────────
@@ -65,7 +42,11 @@ if "chat_patient_id" not in st.session_state:
 with st.sidebar:
     st.header("🧑‍⚕️ Session")
 
-    patients = get_patients()
+    try:
+        patients = client.patients()
+    except client.BackendError as error:
+        st.error(str(error))
+        st.stop()
     patient_options = {f"{p['full_name']} ({p['id']})": p["id"] for p in patients}
 
     if not patient_options:
@@ -79,18 +60,13 @@ with st.sidebar:
 
     # Reset conversation when patient changes
     if st.session_state.chat_patient_id != selected_id:
-        clear_session(st.session_state.chat_session_id)
-        st.session_state.chat_session_id = str(uuid.uuid4())
-        st.session_state.chat_messages = []
+        if st.session_state.chat_patient_id is not None:
+            reset_conversation()
         st.session_state.chat_patient_id = selected_id
+    if st.button("🗑️ Clear Conversation"):
+        reset_conversation()
 
     st.markdown(f"**Session:** `{st.session_state.chat_session_id[:8]}...`")
-
-    if st.button("🗑️ Clear Conversation"):
-        clear_session(st.session_state.chat_session_id)
-        st.session_state.chat_session_id = str(uuid.uuid4())
-        st.session_state.chat_messages = []
-        st.rerun()
 
     st.markdown("---")
     st.markdown("**AI Tools Available:**")
@@ -124,11 +100,15 @@ if prompt:
     # Call backend and show response
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
-            response = send_message(
-                selected_id, prompt, st.session_state.chat_session_id
-            )
+            try:
+                response = client.chat(
+                    selected_id, prompt, st.session_state.chat_session_id
+                )
+            except client.BackendError as error:
+                st.error(str(error))
+                st.stop()
 
-        reply = response.get("reply", "Sorry, I could not process that.")
+        reply = response["reply"]
         tools_used = response.get("tools_used")
 
         st.markdown(reply)
