@@ -47,3 +47,8 @@ st.markdown(
     **Features:** Real-time alerts · RAG-enriched AI advice · Patient-aware LLM · MCP tool-calling agent
     """
 )
+
+st.info(
+    "### 📡 Operations\nInspect the alert pipeline and historical benchmarks."
+    "\n\n👈 Go to **Operations** in the sidebar."
+)

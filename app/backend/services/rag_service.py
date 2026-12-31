@@ -12,6 +12,7 @@ from typing import Optional
 from langchain_core.documents import Document
 from langchain_ollama import OllamaEmbeddings, OllamaLLM
 from langchain_postgres import PGVectorStore, PGEngine
+from langchain_postgres.v2.indexes import DistanceStrategy
 
 from app.utils.config import (
     DATABASE_URL,
@@ -21,6 +22,7 @@ from app.utils.config import (
 )
 from app import setup_logging
 from app.backend.model_gateway.budget import model_budget
+from app.backend.services.attempts import Measurements
 from app.backend.services.prompts import ClinicalPrompts
 from app.utils.retry import async_retry, RetryConfig
 
@@ -110,6 +112,7 @@ class MedicalRAG:
                 engine=self.engine,
                 table_name=VECTOR_TABLE_NAME,
                 embedding_service=self.embeddings,
+                distance_strategy=DistanceStrategy.COSINE_DISTANCE,
                 id_column="langchain_id",
                 content_column="content",
             )
@@ -133,16 +136,30 @@ class MedicalRAG:
             raise RuntimeError("Vector store not initialized. Call initialize() first.")
         return self.vector_store
 
-    async def retrieve_guidelines(self, heart_rate: int) -> list[Document]:
+    async def retrieve_guidelines(
+        self, heart_rate: int, *, observations: Measurements | None = None
+    ) -> list[Document]:
         """Return matching documents without synthesizing fallback advice."""
         store = await self._get_store()
         query = f"Clinical guidelines for heart rate of {heart_rate} BPM"
+        if observations is not None:
+            pairs = await store.asimilarity_search_with_score(query, k=VECTOR_SEARCH_K)
+            observations.observe_hits(pairs)
+            return [doc for doc, _ in pairs]
         return await store.asimilarity_search(query, k=VECTOR_SEARCH_K)
 
-    async def generate_once(self, prompt: str) -> str:
+    async def generate_once(
+        self, prompt: str, *, observations: Measurements | None = None
+    ) -> str:
         """One invocation. Durable callers own retries and error classification."""
         if self.gateway is not None:
             return await self.gateway.generate(prompt)
+        if observations is not None:
+            # ainvoke unwraps this first generation and discards the final packet.
+            result = await self.llm.agenerate([prompt])
+            generation = result.generations[0][0]
+            observations.observe_generation(generation.generation_info)
+            return generation.text
         return await self.llm.ainvoke(prompt)
 
     @async_retry(OLLAMA_RETRY_CONFIG)

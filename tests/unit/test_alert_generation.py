@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import sys
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
@@ -11,10 +12,14 @@ from uuid import uuid4
 import pytest
 from httpx import ReadTimeout
 from langchain_core.documents import Document
+from langchain_core.outputs import GenerationChunk, LLMResult
 from ollama import ResponseError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.backend.services.attempts import Measurements
+from app.operations import AttemptDetails
 
 with patch("dotenv.load_dotenv"):
     from app.backend.services.alert_enrichment import (
@@ -314,3 +319,76 @@ def test_legacy_prompt_and_retries(rag, search, infer):
     )
     expected = ClinicalPrompts.get_clinical_advice_prompt(GUIDELINE + "\nsecond", 137)
     assert all(call.args == (expected,) for call in infer.await_args_list)
+
+
+def test_detailed_attempt_preserves_query_order_and_response(
+    service, rag, search, infer
+):
+    docs = [Document(id=str(uuid4()), page_content=value) for value in ("B", "A")]
+    scored = AsyncMock(return_value=[(docs[0], 0.125), (docs[1], 0.125)])
+    rag.vector_store.asimilarity_search_with_score = scored
+    final = GenerationChunk(
+        text="answer",
+        generation_info=dict(
+            done=True,
+            model="llama3.2:latest",
+            prompt_eval_count=0,
+            eval_count=4,
+            total_duration=40,
+            eval_duration=20,
+            prompt_eval_duration=10,
+            load_duration=5,
+            context=[12345678901234567890],
+            thinking="PRIVATE",
+            response="PRIVATE",
+        ),
+    )
+    rag.llm.agenerate = AsyncMock(
+        return_value=LLMResult(generations=[[GenerationChunk(text="first ") + final]])
+    )
+    m = Measurements(details=AttemptDetails(hits=[]))
+    result = asyncio.run(service.generate(replace(JOB, measurements=m)))
+    assert result == GeneratedAdvice("first answer")
+    scored.assert_awaited_once_with(
+        "Clinical guidelines for heart rate of 137 BPM", k=2
+    )
+    search.assert_not_awaited()
+    infer.assert_not_awaited()
+    rag.llm.agenerate.assert_awaited_once()
+    (prompt,) = rag.llm.agenerate.await_args.args[0]
+    assert "B\nA" in prompt
+    assert m.documents == 2
+    assert [(h.rank, h.cosine_distance) for h in m.details.hits] == [
+        (1, 0.125),
+        (2, 0.125),
+    ]
+    assert len({h.chunk_ref for h in m.details.hits}) == 2
+    safe = m.details.model_dump_json()
+    assert all(
+        s not in safe
+        for s in (docs[0].id, docs[1].id, "PRIVATE", "12345678901234567890", "answer")
+    )
+    assert m.details.model_dump(exclude={"hits"}) == {
+        "model": "llama3.2:latest",
+        "prompt_eval_count": 0,
+        "eval_count": 4,
+        "total_duration": 40,
+        "eval_duration": 20,
+        "prompt_eval_duration": 10,
+        "load_duration": 5,
+    }
+
+
+def test_generation_failure_retains_observed_hits_only(service, rag):
+    rag.vector_store.asimilarity_search_with_score = AsyncMock(
+        return_value=[(Document(id="PRIVATE", page_content="B"), float("nan"))]
+    )
+    rag.llm.agenerate = AsyncMock(side_effect=TimeoutError("PRIVATE"))
+    m = Measurements(details=AttemptDetails(hits=[]))
+    assert asyncio.run(
+        service.generate(replace(JOB, measurements=m))
+    ) == RetryableFailure(ErrorCode.TIMEOUT)
+    assert m.generation_outcome == "TIMEOUT"
+    assert m.details.model_dump(exclude_none=True) == {"hits": [{"rank": 1}]}
+    assert m.details.hits[0].cosine_distance is None
+    assert m.details.hits[0].chunk_ref is None

@@ -1,0 +1,485 @@
+{
+  "run_id": "3c2f3c42-a4e0-4e3a-8034-fd324dbc02b3",
+  "reference_id": "30b87b53-53dd-4c73-ba43-828e01101c34",
+  "identity": {
+    "mode": "retrieval_to_answer",
+    "dataset_version": 1,
+    "dataset_sha256": "3172b610de04d0a78acdf7b444aa4c5e605d3ed11f17a97d83bc65a805ad194b",
+    "scorer_sha256": "f239b6a0252d512a88d33b72497f9a43b8c5963a42be3c84b8caa2b425b48744",
+    "configuration_sha256": "9ed90940862cde337d75e701f0209c1a4843c49f000e41b273b97e4f630ca6a7"
+  },
+  "source_sha256": "3d9c16e507cce6839b2a8faf8018a15bd87d88107720719c2fe4eda767d9c37f",
+  "cases": {
+    "Q1": {
+      "category": "historical",
+      "ranking": [
+        "D2",
+        "D1",
+        "D3"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 0.0,
+        "mrr@3": 0.5,
+        "hit@1": 0,
+        "mrr": 0.5
+      },
+      "required": 1,
+      "covered": 1,
+      "verified": 1,
+      "relevant": 1,
+      "status": "complete",
+      "causes": [],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "CORRECT"
+    },
+    "Q2": {
+      "category": "historical",
+      "ranking": [
+        "D2",
+        "D1",
+        "D6"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 1.0,
+        "mrr@3": 1.0,
+        "hit@1": 1,
+        "mrr": 1.0
+      },
+      "required": 1,
+      "covered": 1,
+      "verified": 1,
+      "relevant": 1,
+      "status": "complete",
+      "causes": [],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "CORRECT"
+    },
+    "Q3": {
+      "category": "historical",
+      "ranking": [
+        "D1",
+        "D5",
+        "D2"
+      ],
+      "retrieval": {
+        "recall@3": 0.0,
+        "recall@1": 0.0,
+        "mrr@3": 0.0,
+        "hit@1": 0,
+        "mrr": 0.0
+      },
+      "required": 1,
+      "covered": 0,
+      "verified": 0,
+      "relevant": 0,
+      "status": "false_abstention",
+      "causes": [
+        "missing_evidence"
+      ],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "INCORRECT"
+    },
+    "Q4": {
+      "category": "historical",
+      "ranking": [
+        "D4",
+        "D2",
+        "D1"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 1.0,
+        "mrr@3": 1.0,
+        "hit@1": 1,
+        "mrr": 1.0
+      },
+      "required": 2,
+      "covered": 1,
+      "verified": 1,
+      "relevant": 1,
+      "status": "incomplete",
+      "causes": [
+        "generation"
+      ],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "INCORRECT"
+    },
+    "Q5": {
+      "category": "historical",
+      "ranking": [
+        "D6",
+        "D5",
+        "D4"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 0.0,
+        "mrr@3": 0.5,
+        "hit@1": 0,
+        "mrr": 0.5
+      },
+      "required": 1,
+      "covered": 1,
+      "verified": 1,
+      "relevant": 1,
+      "status": "complete",
+      "causes": [],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "CORRECT"
+    },
+    "Q6": {
+      "category": "historical",
+      "ranking": [],
+      "retrieval": {
+        "recall@3": 0.0,
+        "recall@1": 0.0,
+        "mrr@3": 0.0,
+        "hit@1": 0,
+        "mrr": 0.0
+      },
+      "required": 1,
+      "covered": 0,
+      "verified": 0,
+      "relevant": 0,
+      "status": "empty_retrieval",
+      "causes": [
+        "missing_evidence"
+      ],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "INCORRECT"
+    },
+    "Q7": {
+      "category": "exact",
+      "ranking": [
+        "D4",
+        "D3",
+        "D1"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 1.0,
+        "mrr@3": 1.0,
+        "hit@1": 1,
+        "mrr": 1.0
+      },
+      "required": 2,
+      "covered": 0,
+      "verified": 0,
+      "relevant": 0,
+      "status": "invalid",
+      "causes": [
+        "invalid_output"
+      ],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "INCORRECT"
+    },
+    "Q8": {
+      "category": "exact",
+      "ranking": [
+        "D5",
+        "D4",
+        "D1"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 1.0,
+        "mrr@3": 1.0,
+        "hit@1": 1,
+        "mrr": 1.0
+      },
+      "required": 2,
+      "covered": 2,
+      "verified": 1,
+      "relevant": 1,
+      "status": "complete",
+      "causes": [],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "CORRECT"
+    },
+    "Q9": {
+      "category": "exact",
+      "ranking": [
+        "D3",
+        "D1",
+        "D4"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 1.0,
+        "mrr@3": 1.0,
+        "hit@1": 1,
+        "mrr": 1.0
+      },
+      "required": 2,
+      "covered": null,
+      "verified": null,
+      "relevant": null,
+      "status": "operational_failure",
+      "causes": [
+        "operational"
+      ],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "TIMEOUT"
+      },
+      "verdict": null
+    },
+    "Q10": {
+      "category": "paraphrase",
+      "ranking": [
+        "D2",
+        "D1",
+        "D3"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 0.0,
+        "mrr@3": 0.5,
+        "hit@1": 0,
+        "mrr": 0.5
+      },
+      "required": 1,
+      "covered": 0,
+      "verified": 0,
+      "relevant": 0,
+      "status": "false_abstention",
+      "causes": [
+        "generation"
+      ],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "INCORRECT"
+    },
+    "Q11": {
+      "category": "paraphrase",
+      "ranking": null,
+      "retrieval": null,
+      "required": 1,
+      "covered": null,
+      "verified": null,
+      "relevant": null,
+      "status": "operational_failure",
+      "causes": [
+        "operational"
+      ],
+      "stages": {
+        "RETRIEVE": "FAILED"
+      },
+      "verdict": null
+    },
+    "Q12": {
+      "category": "paraphrase",
+      "ranking": [
+        "D6",
+        "D5",
+        "D1"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 1.0,
+        "mrr@3": 1.0,
+        "hit@1": 1,
+        "mrr": 1.0
+      },
+      "required": 1,
+      "covered": 0,
+      "verified": 1,
+      "relevant": 0,
+      "status": "incomplete",
+      "causes": [
+        "generation"
+      ],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "INCORRECT"
+    },
+    "Q13": {
+      "category": "mixed",
+      "ranking": [
+        "D3",
+        "D5",
+        "D2"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 1.0,
+        "mrr@3": 1.0,
+        "hit@1": 1,
+        "mrr": 1.0
+      },
+      "required": 1,
+      "covered": 1,
+      "verified": 1,
+      "relevant": 1,
+      "status": "complete",
+      "causes": [],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "CORRECT"
+    },
+    "Q14": {
+      "category": "mixed",
+      "ranking": [
+        "D5",
+        "D1",
+        "D4"
+      ],
+      "retrieval": {
+        "recall@3": 0.5,
+        "recall@1": 0.5,
+        "mrr@3": 1.0,
+        "hit@1": 1,
+        "mrr": 1.0
+      },
+      "required": 2,
+      "covered": 0,
+      "verified": 1,
+      "relevant": 0,
+      "status": "incomplete",
+      "causes": [
+        "missing_evidence",
+        "generation"
+      ],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "INCORRECT"
+    },
+    "Q15": {
+      "category": "mixed",
+      "ranking": [
+        "D2",
+        "D3",
+        "D1"
+      ],
+      "retrieval": {
+        "recall@3": 1.0,
+        "recall@1": 0.5,
+        "mrr@3": 1.0,
+        "hit@1": 1,
+        "mrr": 1.0
+      },
+      "required": 2,
+      "covered": 2,
+      "verified": 2,
+      "relevant": 2,
+      "status": "complete",
+      "causes": [],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "CORRECT"
+    },
+    "Q16": {
+      "category": "unanswerable",
+      "ranking": [
+        "D1",
+        "D3",
+        "D5"
+      ],
+      "retrieval": null,
+      "required": 0,
+      "covered": 0,
+      "verified": 0,
+      "relevant": 0,
+      "status": "correct_abstention",
+      "causes": [],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "CORRECT"
+    },
+    "Q17": {
+      "category": "unanswerable",
+      "ranking": [
+        "D5",
+        "D6",
+        "D3"
+      ],
+      "retrieval": null,
+      "required": 0,
+      "covered": 0,
+      "verified": 1,
+      "relevant": 0,
+      "status": "unsupported_answer",
+      "causes": [
+        "generation"
+      ],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "INCORRECT"
+    },
+    "Q18": {
+      "category": "unanswerable",
+      "ranking": [
+        "D4",
+        "D3",
+        "D1"
+      ],
+      "retrieval": null,
+      "required": 0,
+      "covered": 0,
+      "verified": 0,
+      "relevant": 0,
+      "status": "correct_abstention",
+      "causes": [],
+      "stages": {
+        "RETRIEVE": "RETURNED",
+        "GENERATE": "RETURNED",
+        "SCORE": "RETURNED"
+      },
+      "verdict": "CORRECT"
+    }
+  }
+}
