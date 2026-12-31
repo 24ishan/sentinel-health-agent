@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff onboarding · Sentinel</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0; background:#eff5f4; color:#15363a; font:1rem/1.5 system-ui,sans-serif}
+main {max-width:32rem; margin:6vh auto; padding:1.4rem}
+article {background:white; padding:1.6rem; border:1px solid #cddfdf; border-radius:1rem}
+small {letter-spacing:.11em; font-weight:700; color:#156458}
+h1 {line-height:1.15; margin:.7rem 0}
+p {color:#435e60}
+label {display:block; font-weight:600; margin-bottom:1rem}
+input,select,button {width:100%; padding:.7rem; border:1px solid #8da8aa; border-radius:.4rem; background:white; color:inherit; font:inherit; margin-top:.3rem}
+button {background:#125c51; color:white; border:none; cursor:pointer; font-weight:700}
+button:hover {background:#08453d}
+[role=status] {padding:.85rem; border-radius:.4rem; background:#edf4f9}
+[role=status].success {background:#dbf6e7; color:#135238}
+[role=status].error {background:#fff0e8; color:#822d11}
+</style>
+</head>
+<body>
+<main>
+<small>SENTINEL / SYNTHETIC DEMO</small>
+<h1>Add a staff member</h1>
+<p>Organization · <strong>$organization</strong></p>
+<article>
+<form method="post" action="/submit" autocomplete="off">
+<label>Approved subject<select name="subject">$subjects</select></label>
+<label>Staff role<select name="role">$roles</select></label>
+<label>Administrator demo phrase<input name="phrase" type="password" autocomplete="off" required maxlength="128"></label>
+<button type="submit">Add staff member</button>
+</form>
+<p role="status" class="$state">$message</p>
+</article>
+<p>This demo creates a local membership only. It creates no external login and grants no patient access. Never enter a real password.</p>
+</main>
+</body>
+</html>

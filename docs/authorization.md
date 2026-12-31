@@ -26,7 +26,7 @@ Branch on the explicit type, never on truthiness. Only the existing frozen Phase
 
 ## PostgreSQL authorization records
 
-[Migration 005](../migrations/005_authorization.sql) defines the five standalone tables in one explicit transaction. It is the schema source, independent of SQLAlchemy application metadata and migrations 001–004. No startup hook, backfill, clinical table reference or administrative writer is included.
+[Migration 005](../migrations/005_authorization.sql) defines the five standalone tables in one explicit transaction. It is the schema source, independent of SQLAlchemy application metadata and migrations 001–004. There is no application startup hook, backfill or clinical table reference. The separate [synthetic staff writer](staff-onboarding.md) creates memberships under its own administrative policy without patient grants.
 
 ```text
 auth_identities (principal PK)       auth_organizations (organization PK)
