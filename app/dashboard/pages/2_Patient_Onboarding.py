@@ -7,12 +7,12 @@ Tab 3: View registered patients list
 """
 
 import datetime
-import requests
 import streamlit as st
+
+from app.dashboard import client
 
 st.set_page_config(page_title="Patient Onboarding", page_icon="📋", layout="wide")
 
-BACKEND = "http://127.0.0.1:8000"
 
 st.title("📋 Patient Onboarding")
 st.caption("Register patients and maintain their medical history")
@@ -20,16 +20,6 @@ st.caption("Register patients and maintain their medical history")
 TODAY = datetime.date.today()
 MIN_DOB = datetime.date(1900, 1, 1)
 MAX_DOB = TODAY  # Cannot register a future DOB
-
-
-def get_patients() -> list:
-    try:
-        r = requests.get(f"{BACKEND}/patients", timeout=5)
-        if r.status_code == 200:
-            return r.json()
-    except Exception:
-        pass
-    return []
 
 
 tab1, tab2, tab3 = st.tabs(
@@ -75,20 +65,11 @@ with tab1:
                 if dob:
                     payload["date_of_birth"] = str(dob)
                 try:
-                    r = requests.post(f"{BACKEND}/patients", json=payload, timeout=10)
-                    if r.status_code == 201:
-                        data = r.json()
-                        st.success(
-                            f"✅ Patient **{full_name}** registered successfully!"
-                        )
-                        st.info(
-                            f"🪪 Auto-generated Patient ID: **`{data['id']}`** — save this for reference."
-                        )
-                        st.json(data)
-                    else:
-                        st.error(f"❌ Error: {r.status_code} — {r.text}")
-                except Exception as e:
-                    st.error(f"❌ Cannot reach backend: {e}")
+                    data = client.register(payload)
+                except client.BackendError as error:
+                    st.error(str(error))
+                else:
+                    st.success(f"Patient registered. ID: {data['id']}")
 
 
 # ── Tab 2: Medical History ────────────────────────────────────────────────────
@@ -98,7 +79,11 @@ with tab2:
         "*Medical history is stored in a separate table for patient data safety.*"
     )
 
-    patients = get_patients()
+    try:
+        patients = client.patients()
+    except client.BackendError as error:
+        st.error(str(error))
+        st.stop()
     patient_options = {f"{p['full_name']} ({p['id']})": p["id"] for p in patients}
 
     if not patient_options:
@@ -107,81 +92,47 @@ with tab2:
         selected_label = st.selectbox("Select Patient", list(patient_options.keys()))
         selected_id = patient_options[selected_label]
 
-        # Pre-fill if history exists
-        existing = {}
         try:
-            r = requests.get(f"{BACKEND}/patients/{selected_id}/history", timeout=5)
-            if r.status_code == 200:
-                existing = r.json()
-                st.info("ℹ️ Existing history found — editing it now.")
-        except Exception:
-            pass
-
-        with st.form("medical_history_form"):
-            allergies = st.text_area(
-                "Allergies",
-                value=existing.get("allergies", ""),
-                placeholder="e.g. Penicillin, Sulfa drugs, Latex",
-            )
-            medications = st.text_area(
-                "Current Medications",
-                value=existing.get("current_medications", ""),
-                placeholder="e.g. Metoprolol 50mg daily, Aspirin 81mg daily",
-            )
-            conditions = st.text_area(
-                "Chronic Conditions",
-                value=existing.get("chronic_conditions", ""),
-                placeholder="e.g. Hypertension, Type 2 Diabetes, COPD",
-            )
-            surgeries = st.text_area(
-                "Past Surgeries",
-                value=existing.get("past_surgeries", ""),
-                placeholder="e.g. Appendectomy 2018, CABG 2020",
-            )
-            family_hx = st.text_area(
-                "Family History",
-                value=existing.get("family_history", ""),
-                placeholder="e.g. Father: MI at 55, Mother: Hypertension",
-            )
-            notes = st.text_area(
-                "Clinical Notes",
-                value=existing.get("notes", ""),
-                placeholder="Any additional clinical notes...",
-            )
-
-            save = st.form_submit_button("💾 Save Medical History", type="primary")
-            if save:
-                payload = {
-                    "allergies": allergies or None,
-                    "current_medications": medications or None,
-                    "chronic_conditions": conditions or None,
-                    "past_surgeries": surgeries or None,
-                    "family_history": family_hx or None,
-                    "notes": notes or None,
+            existing = client.medical_history(selected_id)
+        except client.BackendError as error:
+            st.error(f"History unavailable. {error}")
+        else:
+            if existing is not None:
+                st.info("Existing history loaded. Clear a field to remove its value.")
+            existing = existing or {}
+            revision = existing.get("updated_at", "new")
+            with st.form(f"medical_history_{selected_id}_{revision}"):
+                fields = {
+                    "allergies": "Allergies",
+                    "current_medications": "Current Medications",
+                    "chronic_conditions": "Chronic Conditions",
+                    "past_surgeries": "Past Surgeries",
+                    "family_history": "Family History",
+                    "notes": "Clinical Notes",
                 }
-                try:
-                    r = requests.post(
-                        f"{BACKEND}/patients/{selected_id}/history",
-                        json=payload,
-                        timeout=10,
-                    )
-                    if r.status_code in (200, 201):
-                        st.success(
-                            f"✅ Medical history saved for **{selected_label}**!"
-                        )
+                payload = {
+                    name: st.text_area(label, value=existing.get(name) or "") or None
+                    for name, label in fields.items()
+                }
+                if st.form_submit_button("💾 Save Medical History", type="primary"):
+                    try:
+                        changes = {
+                            key: value
+                            for key, value in payload.items()
+                            if key not in existing or value != existing[key]
+                        }
+                        client.medical_history(selected_id, changes)
+                    except client.BackendError as error:
+                        st.error(str(error))
                     else:
-                        st.error(f"❌ Error {r.status_code}: {r.text}")
-                except Exception as e:
-                    st.error(f"❌ Cannot reach backend: {e}")
+                        st.success("Medical history saved.")
 
 
 # ── Tab 3: All Patients ───────────────────────────────────────────────────────
 with tab3:
     st.subheader("Registered Patients")
-    if st.button("🔄 Refresh List"):
-        st.rerun()
+    st.button("🔄 Refresh List")
 
-    patients = get_patients()
     if patients:
         st.metric("Total Patients", len(patients))
         for p in patients:

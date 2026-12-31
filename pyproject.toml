@@ -12,3 +12,10 @@ dynamic = [
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.package-data]
+"app.dashboard" = ["phase14.json"]
+
+[tool.setuptools.packages.find]
+include = ["app", "app.*"]
+exclude = ["app.vector_db.data*"]

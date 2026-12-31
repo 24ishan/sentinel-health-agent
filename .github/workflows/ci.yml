@@ -16,6 +16,22 @@ concurrency:
 env:
   SENTINEL_TEST_PG17: "0"
   SENTINEL_TEST_KAFKA: "0"
+  SENTINEL_TEST_MCP_STDIO: "0"
+  SENTINEL_TEST_INTEGRATED_DEMO: "0"
+  SENTINEL_TEST_CACHE_PG: "0"
+  SENTINEL_TEST_CACHE_MODELS: "0"
+  SENTINEL_RETRIEVAL_EVALUATION: "0"
+  SENTINEL_ANSWER_EVALUATION: "0"
+  PYTHON_DOTENV_DISABLED: "1"
+  LANGSMITH_TRACING: "false"
+  LANGSMITH_TRACING_V2: "false"
+  LANGCHAIN_TRACING: "false"
+  LANGCHAIN_TRACING_V2: "false"
+  LANGFUSE_TRACING_ENABLED: "false"
+  STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+  OTEL_SDK_DISABLED: "true"
+  RAGAS_DO_NOT_TRACK: "true"
+  DO_NOT_TRACK: "1"
 
 jobs:
   ruff:
@@ -55,9 +71,14 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-dev.txt
+      - name: Validate isolated demo without a Docker daemon
+        run: python deploy/check_compose.py
       - name: Install development dependencies
         run: python -m pip install -r requirements-dev.txt
       - name: Check dependency consistency
         run: python -m pip check
       - name: Run unit tests
-        run: python -m pytest -q tests/unit --tb=short -ra
+        run: >-
+          env -u OLLAMA_API_KEY -u OLLAMA_HOST -u SENTINEL_PROBE_ENDPOINT
+          -u LANGSMITH_API_KEY -u LANGCHAIN_API_KEY -u LANGSMITH_ENDPOINT -u LANGCHAIN_ENDPOINT
+          python -m pytest -q tests/unit --tb=short -ra

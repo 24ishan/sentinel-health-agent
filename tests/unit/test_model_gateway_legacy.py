@@ -278,7 +278,9 @@ def test_durable_worker_classification(runtime, failure):
             return_value=alerts._PatientContext(*(["x"] * 7))
         )
         store = SimpleNamespace(complete=AsyncMock(), retry=AsyncMock())
-        job = SimpleNamespace(patient_id=SECRET, heart_rate=137, attempts=1)
+        job = SimpleNamespace(
+            patient_id=SECRET, heart_rate=137, attempts=1, measurements=None
+        )
         worker = workers.EnrichmentWorker(store, generator, workers.WorkerSettings())
         await worker._process(job)
         if failure is None:

@@ -48,6 +48,8 @@ async def run_worker(
     *,
     database_factory=_database,
     rag_factory=_rag,
+    trace_attempts: bool = False,
+    trace_details: bool = False,
 ) -> None:
     """Own one set of resources, even across repeated initialization attempts."""
     logger.info("Starting enrichment worker")
@@ -57,13 +59,16 @@ async def run_worker(
             resources.push_async_callback(
                 _close, engine.dispose, settings.database_timeout
             )
-            rag = rag_factory()
-            resources.push_async_callback(_close, rag.close, settings.database_timeout)
             store = EnrichmentStore(
                 sessions,
                 max_attempts=settings.max_attempts,
                 lease_duration=timedelta(seconds=settings.lease_seconds),
             )
+            if trace_attempts or trace_details:
+                async with asyncio.timeout(settings.database_timeout):
+                    await store.enable_tracing(details=trace_details)
+            rag = rag_factory()
+            resources.push_async_callback(_close, rag.close, settings.database_timeout)
             worker = EnrichmentWorker(store, AlertEnrichment(sessions, rag), settings)
             await worker.run(stop, rag.initialize)
     except Exception:
@@ -74,7 +79,9 @@ async def run_worker(
         logger.info("Enrichment worker stopped")
 
 
-async def _serve(settings: WorkerSettings) -> None:
+async def _serve(
+    settings: WorkerSettings, *, trace_attempts=False, trace_details=False
+) -> None:
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()
     installed = []
@@ -85,14 +92,25 @@ async def _serve(settings: WorkerSettings) -> None:
             except NotImplementedError:
                 continue
             installed.append(signum)
-        await run_worker(stop, settings)
+        if trace_attempts or trace_details:
+            await run_worker(
+                stop, settings, trace_attempts=True, trace_details=trace_details
+            )
+        else:
+            await run_worker(stop, settings)
     finally:
         for signum in installed:
             loop.remove_signal_handler(signum)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run durable alert enrichment")
+    parser = argparse.ArgumentParser(
+        description="Run durable alert enrichment", allow_abbrev=False
+    )
+    parser.add_argument("--trace-attempts", action="store_true", help="Requires 007")
+    parser.add_argument(
+        "--trace-details", action="store_true", help="Include 007 and 008"
+    )
     for setting in fields(WorkerSettings):
         parser.add_argument(
             "--" + setting.name.replace("_", "-"),
@@ -102,11 +120,14 @@ def main() -> int:
             + (" seconds" if setting.type is float else ""),
         )
     try:
-        settings = WorkerSettings(**vars(parser.parse_args()))
+        args = vars(parser.parse_args())
+        trace = args.pop("trace_attempts")
+        details = args.pop("trace_details")
+        settings = WorkerSettings(**args)
     except ValueError as exc:
         parser.error(str(exc))
     try:
-        asyncio.run(_serve(settings))
+        asyncio.run(_serve(settings, trace_attempts=trace, trace_details=details))
     except WorkerError:
         return 1
     except KeyboardInterrupt:

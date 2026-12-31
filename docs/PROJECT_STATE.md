@@ -4,6 +4,183 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
+**Phase 15 · Batch 3 local closure, 31 December 2026.** Implementation is ready
+for PR preparation on `feat/operational-readiness`, still uncommitted and
+unmerged. The [Operations inspection](operations.md#phase-15-inspection)
+covers the polished timeline, ranks, model statistics and historical comparisons.
+Owner confirmations below cover the earlier presentation. The revised layout
+has offline Streamlit coverage only. No retained activation was repeated.
+
+**Final offline regression.** 2,169 distinct passes and six gated skips across
+the unit suite and the attempt, staff and Ollama verification modules.
+The sandbox stalled in the event loop after 459 passes. The remaining collection
+ran outside the sandbox with the same offline controls (1,705 passes, six
+skips and five failures). The legacy gateway job double lacked the optional
+`measurements` field. With the disabled-mode default supplied, all five
+failed cases passed on focused recheck. No production change or assertion
+change was needed. Ruff lint and format, environment dependency consistency
+and both static Compose profiles passed. Hosted CI remains unverified.
+
+**Batch 2 · [Gate 4 execution and visual verification complete](operations-activation.md#batch-2-controlled-activation).**
+On 31 December 2026 one normal enrichment claim completed with two ranked
+cosine distances, 496 prompt tokens and 39 output tokens reported by
+`llama3.2:latest`. Worker retrieval took 7,763.400 ms and generation took
+20,864.920 ms. The worker drained with exit 0. Final totals were 132 alerts
+(129 legacy, three completed), three rejections, two durable attempts,
+one details row and two hit rows. No queued work remained. Kafka stayed
+inactive at offset 8 with zero lag. The owner confirmed the completed
+Operations timeline, both ranked distances, model name, token counts and
+worker and provider timings. Clinical quality remains unassessed.
+Do not repeat publication or inference.
+
+**Batch 2 · Gate 3 verified.**
+The owner confirmed Gate 2. On 31 December 2026 one new four-record batch
+advanced the controlled partition from 4 to 8. Ingestion drained successfully
+with zero lag. One new pending alert and one rejection brought totals to
+132 alerts and three rejections. Original rows and sequence progression
+were verified. This was the pre-inference checkpoint.
+
+**[AI observability](operations.md#ai-execution-details) offline evidence.**
+On 31 December 2026 the combined local run passed **196 tests in 4.88s**.
+Two gated PostgreSQL/visual tests skipped. Ruff lint and formatting passed
+on 12 Python files. The protected explorer supports optional top-two cosine
+distances, opaque chunk references and final Ollama response statistics.
+The historical view now exposes 18 scripted candidate cases checked against
+the Phase 14 scoring contract. Clinical responses remain unassessed.
+[Migration 008](../migrations/008_alert_attempt_details.sql) was **applied once
+and independently verified** on the retained synthetic database on 31 December
+2026. [Gate 1](operations-activation.md#batch-2-controlled-activation) followed
+the DBeaver disconnect, successful quiescence checks, protected backup and
+isolated restore. All seven original table fingerprints and four sequences
+matched after migration. Both new tables and the queue were empty. No live
+008 measurements or new browser results were established at this gate.
+
+**Owner-reported [disposable 008 verification](operations.md#postgresql-gate) passed
+on rerun.** PostgreSQL **17.8**, **1 passed in 2.22s**, cleanup verified.
+The optional scripted visual demonstration was skipped. This verifies the
+disposable path only. Retained DDL was authorized separately.
+
+**Initial disposable 008 failure.**
+At [test_attempts_postgres.py:159](../tests/integration/test_attempts_postgres.py#L159),
+the completed attempt returned `(True, 2, True, True)` against the stale
+expectation `(True, 1, True, True)`. The scripted retry returns two documents.
+The assertion now requires exactly two and retains all three timestamp and
+duration checks. The initial run stopped before the remaining assertions.
+
+**Batch 1 closed · [normal execution](operations-activation.md#normal-enrichment-result).**
+On 29 December 2026 one traced worker claim completed the sole new alert.
+The owner screenshot confirmed Attempt 1 COMPLETED, three OK stages,
+two documents, **5,768.353 ms** retrieval and **20,756.276 ms** generation.
+Final retained state was **131 alerts** (129 legacy, two completed), two
+rejections, two lifetime claims, one durable 007 attempt and zero queued
+jobs. The inactive group held committed offset 4, end 4, lag 0. Preserve
+that trace. Do not replay, re-embed or infer missing scores or token counts.
+
+**Durable [enrichment attempt correlation](operations.md#durable-attempt-correlation)
+is implemented and off by default.** [Migration 007](../migrations/007_alert_enrichment_attempts.sql)
+was applied once to the retained synthetic database on 29 December 2026.
+[Gate 2A](operations-batch1.md#gate-2a-migration-007) confirmed the committed
+schema, owner privileges, zero attempts and unchanged original rows and
+sequences. The worker and protected explorer each require explicit opt-in.
+Gate 2A performed no backfill or application activation. The original focused offline run
+passed **180 tests in 3.52s**. Ruff lint and format checks passed on nine Python
+files. Both gated tests skipped before fixture setup. These checks use
+synthetic backends, transaction doubles, SQL compilation and Streamlit AppTest.
+
+**Owner-reported [Migration 007 verification](operations.md#postgresql-gate).**
+PostgreSQL **17.8**, **1 passed in 2.26s**, disposable container and tmpfs
+cleanup verified. Two scheduled claims produced one winner. The test does
+not force overlapping row locks, so simultaneous lock contention remains
+unverified. The scripted visual check remains separately gated.
+
+**[One-shot LAN Ollama demonstration](ollama-attempt.md#verified-result) verified.**
+Focused offline verification passed **103 tests in 2.45s** including the
+mock transport, worker and protected explorer. The dedicated probe skipped
+before setup in offline mode. Ruff lint and format checks passed on six files.
+In the separately approved run, the owner reported both pinned catalogs
+verified, three model POSTs, two retrieved documents and one completed
+attempt. Retrieval took **176.575 ms**, generation **20,160.444 ms** and
+source event to saved enrichment **20.380750 seconds**. The owner screenshot
+confirmed the execution timeline only. Final pytest **1 passed in 716.40s**,
+graceful API shutdown and disposable cleanup verified. Retrieval relevance
+and answer quality remain unobserved. This fixture bypassed Kafka and used
+a bounded backend with the real worker processing slot.
+
+**[Batch 1 retained preflight and restore](operations-batch1.md) verified
+on 29 December 2026.** PostgreSQL 17.8 and pgvector 0.8.1 matched. A protected
+backup restored in an isolated tmpfs container. Six tables and four sequences
+matched. Ownership, grants, indexes and constraints were checked, including
+three equivalent array casts. Cleanup was verified. E6 data counts and the
+empty queue held. All 473 vector rows carry the tracked PDF hash. Their
+original embedding model digest remains unknown. The application uses the
+database owner superuser role.
+
+**[Gate 2B](operations-batch1.md#gate-2b-new-topic-and-initial-offset) verified
+on 29 December 2026.** The owner approved one new topic and initial offset
+after the old group position disappeared. Kafka assigned topic ID
+`ISBdFMMRSJac_mK3xfwgtw` to `sentinel-vitals-traced-20261229-0bd61c371dd7`.
+Partition 0 had earliest, end, committed offset and lag all zero. Group
+`sentinel-alert-ingestion-v1` had no active members. The previous E6 topic
+ID, end offset 4 and rejection record were preserved. No application workers,
+publication or model calls occurred during Gate 2B.
+
+**[Normal application and ingestion launch](operations-activation.md#launch-readiness-record)
+verified on 29 December 2026.** After the initial interactive failure, the
+approved retry passed API and database readiness. Both protected reads
+returned 403 without a credential. Streamlit was healthy. One ingestion
+member held the new partition 0 at committed 0, end 0 and lag 0. Publication
+and inference were outside this approval. This records the launch state only.
+
+**The [Operations workspace](operations.md) includes a tracked alert explorer.**
+The opt-in FastAPI host serves protected workflow snapshots alongside aggregate
+counts. The ordinary API and Compose omit these reads. The explorer passed
+13 offline checks using synthetic data before the timeline change. The
+owner confirmed the retained baseline overview and one tracked completed
+alert without recorded attempt history.
+
+**[Controlled publication](operations-activation.md#controlled-publication-result)
+verified on 29 December 2026.** One approved four-record simulator run
+produced one new pending alert and one new rejection. The exact abnormal
+replay shared the event UUID and produced no duplicate. Ingestion drained
+and exited 0. The inactive group held committed offset 4, end 4 and zero lag.
+The snapshot showed 131 alerts, two rejections and no 007 rows. All original
+table fingerprints matched. Do not republish. The owner confirmed current
+model pins and capacity. Legacy embedding provenance remains unverified.
+This was the pre-inference checkpoint. The completed run is recorded above.
+
+**Operations foundation verification.** The focused Operations, dashboard
+and API lifecycle suites previously passed **56 tests in 4.09s** with integration
+gates disabled. The owner subsequently confirmed that the historical benchmark
+interface rendered and the live PostgreSQL overview showed **130 alerts**
+(129 legacy, 1 completed), **0 waiting or retrying**, **1 enrichment attempt**
+and **1 ingestion rejection**. Incorrect credentials were rejected and the
+previous successful snapshot disappeared. These counts describe that observation
+only. They establish no individual stage durations or quality scores.
+
+**Phase 15.3 is closed within the standalone synthetic onboarding scope.**
+The [onboarding endpoint and form](staff-onboarding.md) passed 35 focused
+offline checks, included in 268 passing checks with authentication,
+authorization and demo regressions. The owner reported **2 passed, 1 deselected
+in 2.08s** on PostgreSQL 17.8 using the [controlled procedure](staff-onboarding.md#controlled-postgresql-verification).
+Disposable container and tmpfs cleanup were verified. The separately gated
+[visual demonstration](staff-onboarding.md#visual-verification) was excluded.
+The owner subsequently confirmed all four browser scenarios passed, covering
+an incorrect phrase, viewer creation, a conflicting role and monitor creation.
+The terminal closed early, leaving the final automated no-patient-grants and
+ownership assertion unconfirmed for that visual run. Subsequent `ss` and
+`docker ps` checks found no listener on port 8767 or matching disposable
+containers. No visual pytest pass is claimed. No clinical routes, existing
+database or external accounts changed during onboarding.
+
+**Phase 15.2 passed the bounded local Compose restart demonstration.**
+Phase 15.1 passed independent source review. The initial synthetic smoke run,
+owner visual inspection and cleanup completed separately. The [100-record
+run](compose-demo.md#controlled-restart-results) verified recovery of a backlog
+of 50 after a graceful ingestion-only restart. All 40 expected pending alerts
+and 10 rejections reconciled. Final lag was zero before disposal. This is
+local evidence on the operational-readiness branch, with no crash, in-flight
+replay, capacity, hosted CI or application deployment claim.
+
 **Phase 14 is merged and complete within its standalone synthetic evaluation scope.**
 [PR #32](https://github.com/24ishan/sentinel-health-agent/pull/32) merged
 `feat/evaluation-regression` into `main`. Both [hosted CI runs](#phase-14-hosted-verification)
@@ -185,7 +362,7 @@ W3.2 verified a clean Python 3.11 installation, `pip check` and 221 passing unit
 
 ## Runtime and activation
 
-FastAPI serves database routes with optional AI and starts no consumer. Standalone ingestion persists abnormal readings before Kafka acknowledgment without AI. Standalone enrichment claims persisted alerts independently. Both workers ran locally on synthetic data. All application processes exited cleanly. Docker infrastructure and remote Ollama remained available. See [configuration and process order](../README.md#6-controlled-startup-and-shutdown).
+FastAPI serves database routes with optional AI and starts no consumer. Standalone ingestion persists abnormal readings before Kafka acknowledgment without AI. Standalone enrichment claims persisted alerts independently. Both workers ran locally on synthetic data. Both Batch 2 workers drained. A later [shutdown check](operations-activation.md#batch-2-controlled-activation) found no application processes or API/dashboard listeners. Infrastructure availability was not rechecked. See [configuration and process order](../README.md#6-controlled-startup-and-shutdown).
 
 ## Immediate roadmap
 
@@ -212,7 +389,8 @@ Before application activation, require instruction and data separation, model-ad
 
 ## Agreed later milestones
 
-- Phase 15 includes the minimal administrator-controlled staff onboarding UI. It is excluded from Phase 14.
+- Phase 15 staff onboarding remains limited to the standalone synthetic demonstration.
+- Local Operations reuses the dashboard for aggregate metadata, protected attempt details and historical case review. External monitoring, clinical security integration and activation of dormant AI components remain outside this checkpoint.
 
 This milestone does not authorize application activation.
 
@@ -462,6 +640,12 @@ Phase 10.2C passed all 16 staging tests in 8.80 seconds on disposable PostgreSQL
 Phase 10.2B passed all 8 reservation tests in 4.75 seconds on disposable PostgreSQL 17.8 with a fresh registry ORM schema. The fixture verified container ownership, random loopback binding, generated credentials, tmpfs storage and cleanup. Lost acknowledgment was simulated after commit. No live migration, application database, real corpus, model or deployment was exercised.
 
 On the existing application database, **migrations 001 and 002 are applied and verified. Do not rerun either migration.** Fresh ORM schema creation and disposable integration runs do not establish deployment status. Consult the [migration and recovery notes](alert-persistence-foundation.md#deployment-and-recovery) before planning any database work.
+
+**Migration 007 was applied and verified on the retained database. Do not
+rerun it.** See [Gate 2A evidence](operations-batch1.md#gate-2a-migration-007).
+**Migration 008 was applied and verified on the retained database. Do not
+rerun it.** The Batch 1 attempt predates these details and must
+remain unchanged.
 
 **Migration 003 was exercised only on disposable PostgreSQL 17.8.** After correcting an ORM numeric default discrepancy, all 22 registry integration tests passed in 2.39 seconds. Fresh ORM and migration schemas matched. Checks covered constraints, identity guards, rollback and preservation of three synthetic legacy rows. The fixture verified unique container ownership, tmpfs-only data storage, a random loopback port, generated credentials and cleanup. No application database, legacy corpus or model was accessed. This run does not verify live data or deployment.
 

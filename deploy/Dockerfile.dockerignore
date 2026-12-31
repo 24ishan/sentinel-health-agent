@@ -1,0 +1,6 @@
+**
+!requirements.txt
+!simulator.py
+!app/**/*.py
+!app/dashboard/phase14.json
+!deploy/demo.py

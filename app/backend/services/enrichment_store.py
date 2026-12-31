@@ -7,7 +7,7 @@ never infer rollback or issue a compensating failure write from it.
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum, auto
 from itertools import cycle
@@ -16,6 +16,9 @@ from uuid import UUID, uuid4
 from sqlalchemy import DateTime, case, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.backend.services import attempts as tracking
+from app.operations import AttemptDetails
 
 _QUEUES = ("PENDING", "RETRY_PENDING", "PROCESSING")
 _DB_ERRORS = (SQLAlchemyError, OSError)
@@ -55,6 +58,9 @@ class ClaimedJob:
     attempts: int
     lease_token: UUID
     lease_expires_at: datetime
+    measurements: tracking.Measurements | None = field(
+        default=None, compare=False, repr=False
+    )
 
 
 def _now():
@@ -81,10 +87,24 @@ class EnrichmentStore:
             raise ValueError("Lease duration must be positive")
         self._sessions = session_factory
         self._alerts = ClinicalAlert.__table__
+        self._tracing = False
+        self._details = False
         self._max_attempts = max_attempts
         self._lease_duration = lease_duration
         self._claims = cycle(range(len(_QUEUES)))
         self._sweeps = cycle(range(len(_QUEUES)))
+
+    async def enable_tracing(self, *, details=False):
+        """Only during startup, before any claim. Missing schema aborts startup."""
+        alerts = tracking.qualified_alerts(self._alerts)
+        async with self._sessions() as session:
+            await session.execute(select(tracking.ATTEMPTS).limit(0))
+            if details:
+                await session.execute(select(tracking.DETAILS).limit(0))
+                await session.execute(select(tracking.HITS).limit(0))
+        self._details = details
+        self._alerts = alerts
+        self._tracing = True
 
     @asynccontextmanager
     async def _transaction(self) -> AsyncIterator[AsyncSession]:
@@ -148,7 +168,16 @@ class EnrichmentStore:
                             c.lease_expires_at,
                         )
                     )
-                    job = ClaimedJob(*result.one())
+                    job = ClaimedJob(
+                        *result.one(),
+                        measurements=tracking.Measurements(
+                            details=AttemptDetails(hits=[]) if self._details else None
+                        )
+                        if self._tracing
+                        else None,
+                    )
+                    if self._tracing:
+                        await tracking.begin(session, job)
                     break
         except _DB_ERRORS:
             return StoreFailure.DB_FAILURE
@@ -184,7 +213,10 @@ class EnrichmentStore:
                             )
                             .returning(c.id)
                         )
-                        count += len(result.all())
+                        changed = result.all()
+                        if self._tracing and state == "PROCESSING" and changed:
+                            await tracking.interrupt(session, changed)
+                        count += len(changed)
                     if count == limit:
                         break
         except _DB_ERRORS:
@@ -222,6 +254,10 @@ class EnrichmentStore:
     ) -> Finalization | StoreFailure:
         if advice is None and not isinstance(code, ErrorCode):
             raise ValueError("Approved error code required")
+        if self._tracing != (job.measurements is not None) or self._details != (
+            job.measurements is not None and job.measurements.details is not None
+        ):
+            raise ValueError("Attempt tracking mode mismatch")
         c = self._alerts.c
         owner = (
             c.id == job.alert_id,
@@ -261,6 +297,10 @@ class EnrichmentStore:
                     )
                     if result is not None:
                         outcome = Finalization(result)
+                        if self._tracing:
+                            await tracking.finish(
+                                session, self._alerts, job, code.value if code else None
+                            )
         except _DB_ERRORS:
             return StoreFailure.DB_FAILURE
         return outcome

@@ -6,44 +6,22 @@ Shows a full history of clinical alerts for a selected patient with:
   • Expandable AI advice per row
 """
 
-import requests
 import pandas as pd
 import streamlit as st
 
 from app.alert_presentation import display_alert
+from app.dashboard import client
 
 st.set_page_config(page_title="Alert History", page_icon="📊", layout="wide")
-BACKEND = "http://127.0.0.1:8000"
 st.title("📊 Patient Alert History")
 st.caption("Clinical alert timeline for individual patients")
 
 
-def get_patients() -> list:
-    try:
-        r = requests.get(f"{BACKEND}/patients", timeout=5)
-        if r.status_code == 200:
-            return r.json()
-    except Exception:
-        pass
-    return []
-
-
-def fetch_history(patient_id: str, limit: int) -> list:
-    try:
-        r = requests.get(
-            f"{BACKEND}/history",
-            params={"patient_id": patient_id, "limit": limit},
-            timeout=5,
-        )
-        if r.status_code == 200:
-            return r.json()
-    except Exception as e:
-        st.error(f"❌ Cannot reach backend: {e}")
-    return []
-
-
-# ── Patient selection ─────────────────────────────────────────────────────────
-patients = get_patients()
+try:
+    patients = client.patients()
+except client.BackendError as error:
+    st.error(str(error))
+    st.stop()
 patient_options = {f"{p['id']} — {p['full_name']}": p["id"] for p in patients}
 if not patient_options:
     st.warning(
@@ -55,16 +33,22 @@ with col1:
     selected_label = st.selectbox("Select Patient", list(patient_options.keys()))
     selected_id = patient_options[selected_label]
 with col2:
-    limit = st.number_input("Max records", 10, 200, 50)
+    limit = st.number_input("Max records", 10, 100, 50)
 if st.button("🔍 Load History", type="primary"):
-    st.session_state["history_data"] = fetch_history(selected_id, limit)
+    st.session_state.pop("history_data", None)
+    st.session_state.pop("history_patient", None)
+    try:
+        st.session_state["history_data"] = client.alerts(limit, selected_id)
+    except client.BackendError as error:
+        st.error(str(error))
+        st.stop()
     st.session_state["history_patient"] = selected_id
 # ── Display ───────────────────────────────────────────────────────────────────
 history = st.session_state.get("history_data", [])
 current_patient = st.session_state.get("history_patient", "")
 if history and current_patient == selected_id:
     df = pd.DataFrame(display_alert(alert) for alert in history)
-    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    df["timestamp"] = pd.to_datetime(df["timestamp"], format="ISO8601", utc=True)
     df = df.sort_values("timestamp")
     # Metrics
     st.markdown("---")
@@ -92,5 +76,7 @@ if history and current_patient == selected_id:
         with st.expander(label):
             st.caption(f"AI enrichment: {row['enrichment_status']}")
             st.markdown(f"**🤖 AI Advice:**\n\n{row['ai_advice']}")
+elif current_patient == selected_id:
+    st.info("No alerts for this patient.")
 else:
     st.info("Select a patient and click **Load History**.")

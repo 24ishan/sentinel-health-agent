@@ -24,13 +24,19 @@ Respect explicit requests for full verification or narrower checks.
 - Dependency changes — check declared versions and run `python -m pip check`.
   A clean install needs an authorized disposable environment. Never change
   the developer's environment implicitly.
+- For the [isolated Compose demo](../../../docs/compose-demo.md), run
+  `python deploy/check_compose.py` for synthetic rendering only. Build, pull,
+  startup, initialization, publishing and cleanup require separate authorization.
+- For Operations tracing, use the [combined offline selection](../../../docs/operations.md#offline-verification).
+  Keep both attempt modes off. The [disposable check](../../../docs/operations.md#postgresql-gate)
+  now covers 007 and 008. Previous 007 evidence does not verify 008.
+  Retained DDL and model execution remain separate gates.
 - For CI parity, use both jobs' checks. Reuse recent matching evidence when
   appropriate and identify which revision and environment it covers.
 
 ## Execution boundaries
 
-Set `SENTINEL_TEST_INTEGRATED_DEMO=0`, `SENTINEL_TEST_PG17=0`, `SENTINEL_TEST_KAFKA=0` and
-`SENTINEL_TEST_MCP_STDIO=0` for unit runs.
+Use the [offline environment](../../../README.md#ci-and-local-verification) for unit runs. Disable all eight integration, cache and evaluation gates, dotenv loading and telemetry. Unset model and tracing credentials and endpoints as documented.
 Always scope pytest explicitly. Use check-only formatting and lint commands.
 Run `git diff --check` and check staged or new files separately as applicable.
 
@@ -38,6 +44,19 @@ Disposable integration tests require separate explicit authorization.
 Use only the [documented isolated fixtures](../../../docs/alert-persistence-foundation.md#phase-91c-verification)
 for affected scenarios. Never substitute application services or credentials.
 If a prerequisite is missing, report the gap and continue independent checks.
+
+For [durable attempt tracing](../../../docs/operations.md#offline-verification),
+unset `SENTINEL_ATTEMPT_MODE` for offline tests and verify two pre-setup skips.
+Gate each [PG17 and scripted visual procedure](../../../docs/operations.md#disposable-attempt-verification)
+separately. Use the owned fixture only, verify cleanup and distinguish
+scripted timings from real model results.
+
+For the [one-shot LAN Ollama rehearsal](../../../docs/ollama-attempt.md),
+also unset `SENTINEL_ATTEMPT_ORIGIN` offline. Run the mock transport tests
+and explicitly check the dedicated probe skips before fixture setup.
+Require separate owner approval of the current LAN origin, both pinned local
+models, disposable PG17 setup, three POST ceiling, loopback UI and cleanup.
+Never retry an uncertain dispatch or reuse the application database.
 
 For standalone conversation changes, follow the [bounded agent checks](../../../docs/agent-orchestration.md#offline-verification).
 Keep the [PG17 conversation suite](../../../docs/agent-orchestration.md#controlled-postgresql-verification)
@@ -82,6 +101,14 @@ For the [local synthetic security demo](../../../docs/authentication.md#local-sy
 use in-process ASGI checks with all integration flags disabled. Keep the launcher
 mocked during tests. A browser launch requires independent review and separate
 authorization. Use only the fixed loopback command and stop it with Ctrl+C.
+
+For [synthetic staff onboarding](../../../docs/staff-onboarding.md), keep
+`SENTINEL_STAFF_MODE` unset for offline checks. Use the in-memory SQL double,
+in-process ASGI and mocked launcher. Check the three skips before fixture setup.
+Require independent review and separate explicit approvals for the PG17
+verification and visual modes. Use only the documented scoped commands,
+fresh fixture databases and verified teardown. Never display the demo phrase
+or bearer.
 
 For the [integrated demo](../../../docs/integrated-backend-demo.md#focused-offline-verification),
 keep all four flags disabled. Check the offline host, adapter doubles, viewer

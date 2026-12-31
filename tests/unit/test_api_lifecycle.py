@@ -407,3 +407,55 @@ def test_chat_patient_profile_result(api):
     result = asyncio.run(toolkit._tool_get_patient_profile("p"))
     assert "Name: Synthetic Patient" in result
     assert "Phone: Not provided" in result
+
+
+def test_medical_history_null_clears_and_omitted_fields_survive(api):
+    async def scenario():
+        row = SimpleNamespace(id=1, patient_id="p", allergies="old", notes="keep")
+        api.session.get = AsyncMock(return_value=object())
+        api.session.execute.return_value.scalar_one_or_none.return_value = row
+        api.session.commit = AsyncMock()
+        api.session.refresh = AsyncMock()
+        async with serve(api) as client:
+            response = await client.post(
+                "/patients/p/history", json={"allergies": None, "past_surgeries": "new"}
+            )
+            assert response.status_code == 201
+            assert response.json()["allergies"] is None
+            assert (
+                row.allergies is None
+                and row.notes == "keep"
+                and row.past_surgeries == "new"
+            )
+            api.session.commit.assert_awaited_once()
+            api.session.refresh.assert_awaited_once_with(row)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_demo_database_requires_fresh_schema(api, existing):
+    from deploy.demo import initialize_database
+
+    conn = SimpleNamespace(
+        run_sync=AsyncMock(return_value=["patients"] if existing else []),
+        execute=AsyncMock(),
+    )
+    api.engine.begin = MagicMock()
+    api.engine.begin.return_value.__aenter__.return_value = conn
+    if existing:
+        with pytest.raises(RuntimeError, match="fresh database"):
+            asyncio.run(initialize_database())
+        conn.execute.assert_not_awaited()
+    else:
+        asyncio.run(initialize_database())
+        assert conn.run_sync.await_count == 2
+        assert conn.run_sync.await_args.kwargs == {"checkfirst": False}
+        assert conn.execute.await_count == 2
+        assert (
+            str(conn.execute.await_args_list[0].args[0])
+            == "CREATE EXTENSION IF NOT EXISTS vector"
+        )
+        insert = conn.execute.await_args.args[0]
+        assert insert.compile().params["id"] == "PAT-DEMO0001"
+    api.engine.dispose.assert_awaited_once()

@@ -100,7 +100,7 @@ async def upsert_medical_history(
 ):
     """
     Create or update medical history for a patient.
-    Uses upsert semantics — safe to call multiple times.
+    On update, omitted fields are preserved and explicit null clears a field.
     """
     async with request.app.state.session_factory() as session:
         # Ensure patient exists
@@ -116,7 +116,7 @@ async def upsert_medical_history(
         history = result.scalar_one_or_none()
 
         if history:
-            for field, value in payload.model_dump(exclude_none=True).items():
+            for field, value in payload.model_dump(exclude_unset=True).items():
                 setattr(history, field, value)
             history.updated_at = datetime.now(timezone.utc)
             logger.info("Updating medical history")

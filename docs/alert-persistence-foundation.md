@@ -112,6 +112,19 @@ In `app/backend/services/`, `kafka_delivery.py` dispatches raw records to `durab
 
 The [standalone entry point](../app/backend/enrichment_worker.py) is `python -m app.backend.enrichment_worker`. Running it starts real processing against the configured database. Activation requires separate approval. Neither FastAPI nor the Kafka coordinator starts this process. It requires PostgreSQL, vector-store and Ollama configuration. Kafka settings are validated when Kafka callers request them. The worker neither reads Kafka offsets nor acknowledges messages.
 
+### Optional attempt history
+
+[Migration 007 and the Operations timeline](operations.md#durable-attempt-correlation)
+are separately gated. The default worker never reads or writes the history table.
+With tracing enabled, each confirmed claim has a matching attempt. A successful
+lease-checked transition and its measurements commit together. A trace write
+failure aborts the transaction. The retry budget still uses the locked alert
+counter. Reclaim and exhaustion mark unfinished attempts interrupted without
+supplying missing measurements. [Optional 008 details](operations.md#ai-execution-details)
+use the same finalization transaction and locked counter. A rejected hit
+rolls back advice, state, attempt completion and all details. Ingestion,
+retrieval ranking and advice delivery are unchanged.
+
 ### Claims and ownership
 
 [D1 persistence](../app/backend/services/enrichment_store.py) uses an independent session and short READ COMMITTED transaction for each operation. A claim selects one eligible row with `FOR UPDATE SKIP LOCKED`. Within each queue, rows are ordered by the corresponding partial index above. Each queue gets first preference once every three calls on the same store. This limits starvation locally, without providing global FIFO ordering or progress for continuously locked rows.
