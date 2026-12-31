@@ -4,9 +4,13 @@ Sentinel monitors synthetic patient vitals from Kafka, stores clinical alerts in
 
 ## Current milestone
 
-**Phase 15 · Batch 3 local closure, 31 December 2026.** Implementation is ready
-for PR preparation on `feat/operational-readiness`, still uncommitted and
-unmerged. The [Operations inspection](operations.md#phase-15-inspection)
+**Phase 15 is merged and complete within its approved synthetic demonstration scope.**
+On 31 December 2026 [PR #33](https://github.com/24ishan/sentinel-health-agent/pull/33)
+merged `feat/operational-readiness` into `main` at `bc3b21b`.
+Both [hosted CI runs](#phase-15-hosted-verification) passed.
+[Phase 16](#long-term-direction) remains planned and has not started.
+
+**Batch 3 presentation.** The [Operations inspection](operations.md#phase-15-inspection)
 covers the polished timeline, ranks, model statistics and historical comparisons.
 Owner confirmations below cover the earlier presentation. The revised layout
 has offline Streamlit coverage only. No retained activation was repeated.
@@ -19,7 +23,7 @@ skips and five failures). The legacy gateway job double lacked the optional
 `measurements` field. With the disabled-mode default supplied, all five
 failed cases passed on focused recheck. No production change or assertion
 change was needed. Ruff lint and format, environment dependency consistency
-and both static Compose profiles passed. Hosted CI remains unverified.
+and both static Compose profiles passed.
 
 **Batch 2 · [Gate 4 execution and visual verification complete](operations-activation.md#batch-2-controlled-activation).**
 On 31 December 2026 one normal enrichment claim completed with two ranked
@@ -387,18 +391,34 @@ The project owner recovered the agreed scope from `Sentinel_Phase_10_Closure_and
 
 Before application activation, require instruction and data separation, model-adapter transport limits, structured disclosure and data minimization, adversarial evaluation with a real model and explicit enforcement of an approved output policy. Semantic prompt-injection resistance, privacy, factual accuracy and clinical correctness remain unresolved. Readiness does not authorize activation.
 
-## Agreed later milestones
+## Phase 15 scope boundaries
 
 - Phase 15 staff onboarding remains limited to the standalone synthetic demonstration.
 - Local Operations reuses the dashboard for aggregate metadata, protected attempt details and historical case review. External monitoring, clinical security integration and activation of dormant AI components remain outside this checkpoint.
 
-This milestone does not authorize application activation.
+Phase 15 closure does not authorize wider deployment or activation of standalone controls.
 
 ## Long-term direction
 
 Phase 16 remains the planned milestone for the initial completed portfolio release. Sentinel will continue afterward through optional engineering enhancements prioritized by demonstrated need. Keep the current roadmap and introduce abstractions only when an approved task requires them.
 
 ## Deployment and verification baseline
+
+### Phase 15 hosted verification
+
+GitHub confirmed PR #33 merged. Before this documentation update, local
+`main` and `origin/main` matched the merge commit and the working tree was
+clean. Git history confirmed the feature head as the second parent.
+
+| Event | Revision | Successful run |
+| --- | --- | --- |
+| PR #33 feature head | `fe7cb589cff033369789463831854c563458cd5f` | [PR CI #37](https://github.com/24ishan/sentinel-health-agent/actions/runs/52914738656) |
+| Merge push to `main` | `bc3b21bedce5ef8157ef9b194f76ba8c722537d1` | [Main CI #38](https://github.com/24ishan/sentinel-health-agent/actions/runs/52916347236) |
+
+Both runs passed the Ruff and Unit tests jobs, including formatting,
+static Compose validation and dependency consistency checks. The qualified
+[local regression result](#current-milestone) and controlled runtime
+evidence are separate from these hosted checks.
 
 ### Phase 14 hosted verification
 
