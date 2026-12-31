@@ -8,6 +8,8 @@ An AI-powered, real-time clinical alert monitoring system. Consumes patient vita
 
 ## Developer guide
 
+- [Isolated Compose demo and controlled execution prerequisites](docs/compose-demo.md)
+- [Operations workspace and local access](docs/operations.md)
 - [Project state and immediate roadmap](docs/PROJECT_STATE.md)
 - [Integrated backend demonstration and local report viewer](docs/integrated-backend-demo.md#local-report-viewer)
 - [Engineering instructions](AGENTS.md)
@@ -38,16 +40,24 @@ $sentinel-prepare-pr Prepare a checkpoint and a PR draft against main.
 
 ### CI and local verification
 
-The [CI workflow](.github/workflows/ci.yml) defines two checks for pull requests targeting `main` (including drafts) and pushes to `main`. **Ruff** checks lint and formatting. **Unit tests** checks dependencies and runs only `tests/unit`. Neither job requires application credentials or running services.
+The [CI workflow](.github/workflows/ci.yml) defines two checks for pull requests targeting `main` (including drafts) and pushes to `main`. **Ruff** checks lint and formatting. **Unit tests** validates both demo Compose profiles statically, checks dependencies and runs only `tests/unit`. Neither job requires application credentials or running services.
 
-To reproduce both checks from the repository root in a fresh Python 3.11 environment, run the following commands. The development requirements include Ruff.
+To reproduce both checks from the repository root in a fresh Python 3.11 environment, run the following commands. The development requirements include Ruff. The static check requires the Docker CLI and Compose v2. It renders synthetic configuration with an unreachable daemon socket.
 
 ```sh
+python deploy/check_compose.py
 python -m pip install -r requirements-dev.txt
 python -m pip check
 ruff check .
 ruff format --check .
-SENTINEL_TEST_INTEGRATED_DEMO=0 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 python -m pytest -q tests/unit --tb=short -ra
+env -u OLLAMA_API_KEY -u OLLAMA_HOST -u SENTINEL_PROBE_ENDPOINT \
+  -u LANGSMITH_API_KEY -u LANGCHAIN_API_KEY -u LANGSMITH_ENDPOINT -u LANGCHAIN_ENDPOINT \
+  LANGSMITH_TRACING_V2=false LANGFUSE_TRACING_ENABLED=false RAGAS_DO_NOT_TRACK=true DO_NOT_TRACK=1 \
+  STREAMLIT_BROWSER_GATHER_USAGE_STATS=false PYTHON_DOTENV_DISABLED=1 LANGSMITH_TRACING=false \
+  LANGCHAIN_TRACING=false LANGCHAIN_TRACING_V2=false OTEL_SDK_DISABLED=true \
+  SENTINEL_TEST_INTEGRATED_DEMO=0 SENTINEL_TEST_PG17=0 SENTINEL_TEST_KAFKA=0 SENTINEL_TEST_MCP_STDIO=0 \
+  SENTINEL_TEST_CACHE_PG=0 SENTINEL_TEST_CACHE_MODELS=0 SENTINEL_RETRIEVAL_EVALUATION=0 SENTINEL_ANSWER_EVALUATION=0 \
+  python -m pytest -q tests/unit --tb=short -ra
 ```
 
 ## 🏗️ Architecture
@@ -60,6 +70,12 @@ Simulator → Kafka → ingestion worker → PostgreSQL ← enrichment worker �
 Streamlit → FastAPI (optional RAG) ────────┘
 ```
 
+The [Operations workspace](docs/operations.md#phase-15-inspection) reads
+persisted alert metadata through two optional, phrase-protected FastAPI
+routes. With tracing enabled, the worker records claims and saves observed
+stage details during lease-fenced finalization. Historical synthetic
+benchmarks use recorded results independently of those routes.
+
 ## 🔄 Data Flow
 
 ### Durable alert pipeline
@@ -69,6 +85,11 @@ Ingestion validates each record without AI. Normal readings create no alert. Abn
 FastAPI serves persisted alerts through `GET /history` while advice is pending. The enrichment worker claims alerts independently and updates the same rows with advice or failure state.
 
 ### Standalone security boundaries
+
+The [synthetic staff onboarding demo](docs/staff-onboarding.md) uses a separate
+loopback form and bearer-protected API. An authenticated administrator can
+create local viewer or monitor memberships for approved fictional subjects.
+No external accounts or patient grants are created.
 
 The [combined synthetic scenario](docs/authentication.md#combined-security-verification) connects JWT verification and identity bindings to patient authorization and the bounded agent. Existing API routes and the dashboard do not enforce these controls. The [activation prerequisites](docs/PROJECT_STATE.md#immediate-roadmap) remain open.
 
@@ -242,6 +263,8 @@ See [database invariants](docs/alert-persistence-foundation.md#database-invarian
 
 ## 🚀 Quick Start
 
+These steps describe the existing host workflow. The [isolated synthetic demonstration](docs/compose-demo.md) has its own Compose file and initialization procedure. Use only one procedure per environment.
+
 ### Prerequisites
 - Docker & Docker Compose
 - Python 3.11+
@@ -275,6 +298,8 @@ pip install -e .
 # or: pip install -r requirements.txt
 ```
 
+Runtime dependencies are pinned in `requirements.txt`. Install `requirements-dev.txt` for tests, Ruff, mypy and pre-commit. Direct pins do not lock transitive resolution.
+
 ### 5. Initialize a fresh database
 
 For a verified new database, enable pgvector and create the four ORM tables, including `ingestion_rejections`.
@@ -283,7 +308,7 @@ For a verified new database, enable pgvector and create the four ORM tables, inc
 python init_db.py
 ```
 
-`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The existing local database already has the schemas from migrations 001 and 002. The standalone [conversation](docs/agent-orchestration.md#completed-turn-checkpoints), [authorization](docs/authorization.md#postgresql-authorization-records) and [external identity binding](docs/authentication.md#external-identity-bindings) schemas are outside application setup.
+`init_db.py` uses `create_all` and does not upgrade existing table definitions. For an existing database, check [migration status](docs/PROJECT_STATE.md#deployment-and-verification-baseline) first. The retained synthetic database already has 001, 002, 007 and 008. Fresh ORM setup excludes the optional tracing tables. The standalone [conversation](docs/agent-orchestration.md#completed-turn-checkpoints), [authorization](docs/authorization.md#postgresql-authorization-records) and [external identity binding](docs/authentication.md#external-identity-bindings) schemas are outside application setup.
 
 ### 6. Controlled startup and shutdown
 
@@ -295,19 +320,17 @@ For a separately approved run only. All three processes use the PostgreSQL setti
 | Ingestion | `python -m app.backend.ingestion_worker` | Explicit `KAFKA_BOOTSTRAP_SERVERS` and `KAFKA_CONSUMER_TOPIC`. No AI. |
 | Enrichment | `python -m app.backend.enrichment_worker` | AI settings, available models and vector store. No Kafka. |
 
-1. Verify the target database, alert workflow and rejection schema. **Migrations 001 and 002 are applied and verified on the existing local database. Do not rerun either.** Preserve existing data, the knowledge base and backups.
+1. Verify the target database, alert workflow and rejection schema. **Do not rerun 001, 002, 007 or 008 on the retained database.** Preserve existing data, the knowledge base and backups.
 2. Confirm [legacy writers are stopped and the enrichment queue is isolated](docs/alert-persistence-foundation.md#writer-and-queue-isolation). A fresh Kafka topic alone cannot isolate database work.
 3. Verify the cluster, topic and inactive group `sentinel-alert-ingestion-v1`. For a new topic only, initialize approved starting offsets for **every partition** under separate approval and independently read them back before first ingestion. There is [no automatic reset](docs/alert-persistence-foundation.md#offsets-and-lifecycle). Preserve committed positions on restart.
 4. Run each process in its own terminal. Start the API, check `/health` and confirm registered synthetic patients. This endpoint checks only the API and database. The optional `/health/rag` probe can invoke models. Start ingestion and confirm assignment separately. For a pending-alert demonstration, publish the finite demo below and inspect history before starting enrichment. For continuous operation start the simulator last.
 5. Stop publishing, close Streamlit and let ingestion catch up. Send SIGINT or SIGTERM to ingestion and wait for drain, commits and exit. Verify group inactivity and offsets. If enrichment is running, signal it and wait for cleanup. Stop Uvicorn with Ctrl+C and verify shutdown. Docker and Ollama are managed separately.
 
-For an approved restart of the existing local run, verify the saved position first. At shutdown, partition 0 had committed offset 4, end offset 4 and lag 0. Keep the historical `vitals_stream` topic separate. Use this process-local override for ingestion without editing `.env`.
-
-```bash
-KAFKA_BOOTSTRAP_SERVERS=localhost:9092 \
-KAFKA_CONSUMER_TOPIC=sentinel-vitals-controlled-20261218-e6-4ec48cc \
-python -m app.backend.ingestion_worker
-```
+Keep both `vitals_stream` and the historical E6 topic separate. The E6
+consumer-group position no longer exists. Verify the [controlled topic identity](docs/operations-batch1.md#gate-2b-new-topic-and-initial-offset)
+and [last verified position](docs/operations-activation.md#batch-2-controlled-activation)
+before a separately approved restart. Stop on missing or changed offsets.
+Keep all overrides process-local.
 
 ### 7. (Optional) Ingest Medical PDFs
 
@@ -334,6 +357,27 @@ Without `--demo`, repeat `--patient-id` for multiple patients. Continuous sends 
 
 ### 9. Launch the Dashboard
 
+Choose **Operations → Evaluation & benchmarks** for historical evidence.
+Select a scripted case to inspect its ranking, execution stages and synthetic
+reference verdict. The benchmark cannot grade free-form clinical advice.
+For the protected live overview and tracked **Alert explorer**, follow the [two-terminal Operations walkthrough](docs/operations.md#clinical-dashboard-and-live-operations).
+The ordinary API omits both optional read routes.
+
+[Durable attempt timelines](docs/operations.md#durable-attempt-correlation) require
+separately approved migration 007 and independent `--trace-attempts` options on
+the worker and Operations host. Alternatively, `--trace-details` includes
+007 and requires [008](docs/operations.md#ai-execution-details) for observed
+top-two cosine distances and provider-reported generation statistics.
+Both modes default off. No existing history is reconstructed. See the [gated rehearsal](docs/operations.md#disposable-attempt-verification)
+for disposable PostgreSQL and scripted browser verification. A separate
+[one-shot LAN Ollama demonstration](docs/ollama-attempt.md) uses two synthetic
+guidelines and one traced alert to show observed retrieval and generation
+times in the protected explorer. The [normal application activation plan](docs/operations-activation.md)
+uses the existing Kafka consumer, simulator, enrichment worker and Operations
+host. It requires separate approval for retained data changes.
+
+The Streamlit process uses `SENTINEL_BACKEND_URL` (default `http://127.0.0.1:8000`). Set it only to a trusted API. Live Alerts refreshes the feed on a timer. Refresh patients separately for new registrations. Chat resets always clear local state and report whether the API acknowledged deletion.
+
 ```bash
 python -m streamlit run app/dashboard/home.py --server.address 127.0.0.1 --server.port 8501
 # Open http://127.0.0.1:8501 and select Alert History
@@ -354,7 +398,7 @@ python -m streamlit run app/dashboard/home.py --server.address 127.0.0.1 --serve
 | `GET` | `/patients` | List all patients |
 | `GET` | `/patients/{id}` | Get patient by ID |
 | `PUT` | `/patients/{id}` | Update patient demographics |
-| `POST` | `/patients/{id}/history` | Create or update medical history (upsert) |
+| `POST` | `/patients/{id}/history` | Upsert medical history. Omitted fields survive updates, explicit JSON null clears a field |
 | `GET` | `/patients/{id}/history` | Get patient medical history |
 | `POST` | `/chat` | Send nurse message to LangGraph agent |
 | `DELETE` | `/chat/{session_id}` | Clear conversation history (idempotent) |
@@ -416,6 +460,8 @@ LangGraph’s `ToolNode` executes four LangChain `StructuredTool` wrappers in pr
 
 ## 🐳 Docker Services
 
+The host workflow uses `docker-compose.yml`. See [compose.demo.yaml](compose.demo.yaml) for isolated application services.
+
 ```yaml
 services:
   db:         # pgvector/pgvector:pg17 — PostgreSQL with pgvector extension
@@ -429,6 +475,7 @@ services:
 
 | Variable | Required when used by the process | Description |
 |----------|----------|-------------|
+| `SENTINEL_BACKEND_URL` | ❌ | Dashboard API base URL |
 | `POSTGRES_HOST` | ✅ | PostgreSQL host |
 | `POSTGRES_USER_NAME` | ✅ | DB username |
 | `POSTGRES_PASSWORD` | ✅ | DB password |
